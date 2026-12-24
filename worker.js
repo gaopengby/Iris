@@ -1,8 +1,8 @@
 // 后台识别：不占用界面，照片只在本机内存里处理
-import * as ort from './m/ort.mjs';
+import * as ort from './ort.mjs';
 import { createOcr } from './ocr-core.js';
 let ocr;
-const FILES = [['det', 'm/det.onnx', 4745517], ['rec', 'm/rec.onnx', 10857958], ['wasm', 'm/ort.wasm', 0], ['keys', 'm/keys.txt', 26250]];
+const FILES = [['det', 'det.onnx', 4745517], ['rec', 'rec.onnx', 10857958], ['wasm', 'ort.wasm', 0], ['keys', 'keys.txt', 26250]];
 // 每个文件最多试 4 次；30 秒没有动静就断开重来
 async function one(u, onBytes) {
   for (let t = 1; ; t++) {
