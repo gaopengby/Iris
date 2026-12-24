@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Iris 手机试验页</title>
-<meta name="claude:search" content="手机上的药瓶拍照识别试验页。拍一张或多张药瓶照片，文字在手机本机识别，自动按瓶拆成药品卡片，可直接修改；遇到过的药会记进本地药库，下次用来纠正拼写。白底、深青色页眉、橙色按钮，中文界面。">
+<meta name="claude:search" content="手机上的药瓶拍照识别试验页。先选病人或用 Admission ID 新建，再拍药瓶照片，文字在手机本机识别，自动按瓶拆成药品卡片，可直接修改，最后上传到电脑上的 Iris。另有本地药库。白底、深青色页眉、橙色按钮，中文界面。">
 <link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><meta name="apple-mobile-web-app-title" content="Iris">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -16,8 +16,8 @@ header{background:var(--top);color:#fff;padding:14px 0 0}header h1{font-size:26p
 nav{display:flex;gap:4px;margin-top:12px}nav button{flex:1;border:0;border-radius:10px 10px 0 0;background:transparent;color:#cfe6e5}nav button[aria-selected=true]{background:var(--bg);color:var(--ink);font-weight:650}
 #stop{background:var(--wbg);color:var(--warn);font-size:14px;padding:10px 0}
 </style>
-<header><div class="in"><h1>Iris 手机试验页</h1><p id="state" role="status">正在准备识别程序…</p><nav role="tablist"><button id="t1" role="tab" aria-selected="true">拍照识别</button><button id="t2" role="tab" aria-selected="false">药库 <span id="libn"></span></button></nav></div></header>
-<div id="stop"><div class="in">试验期间只拍虚构标签或自己买的非处方药，请不要拍真实病人的药瓶。</div></div>
+<header><div class="in"><h1>Iris 手机试验页</h1><p id="state" role="status">正在准备识别程序…</p><nav role="tablist"><button id="t1" role="tab" aria-selected="true">病人和照片</button><button id="t2" role="tab" aria-selected="false">药库 <span id="libn"></span></button></nav></div></header>
+<div id="stop"><div class="in">试验期间只拍虚构标签或自己买的非处方药，请不要拍真实病人的药瓶，也不要填真实病人的信息。</div></div>
 <style>
 #shoot{display:grid;grid-template-columns:3fr 2fr;gap:10px;padding:16px 0 10px}.big{display:grid;place-items:center;min-height:64px;border-radius:14px;font-weight:650;font-size:18px;text-align:center;cursor:pointer;border:2px solid var(--act)}.big.a{background:var(--act);color:var(--on)}.big input{position:absolute;opacity:0;width:1px;height:1px}.big:focus-within{outline:3px solid var(--ink);outline-offset:2px}.big.off{opacity:.45}
 #bar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--act)}
@@ -27,16 +27,30 @@ nav{display:flex;gap:4px;margin-top:12px}nav button{flex:1;border:0;border-radiu
 .d{border-top:1px solid var(--line);padding:12px 0}.d>button{display:block;width:100%;text-align:left;border:0;padding:0;border-radius:4px;background:none}.d>.rm{width:auto;flex:none;border:1px solid var(--line);padding:8px 14px;border-radius:10px}.d b{font-size:18px;line-height:1.3;display:block;overflow-wrap:anywhere}.d em{font-style:normal;color:var(--act);font-weight:600}.w{display:block;font-size:14px;color:var(--warn);background:var(--wbg);border-radius:8px;padding:6px 10px;margin-top:6px}
 .f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.f label{font-size:14px;color:var(--mut)}.f .full{grid-column:1/-1}.f input,.f select,#q{width:100%;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:8px 10px;display:block}.act{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 </style>
-<main>
-<section id="v1">
-<div id="shoot"><label class="big a" id="cam">拍照<input id="f1" type="file" accept="image/*" capture="environment"></label><label class="big" id="alb">从相册选多张<input id="f2" type="file" accept="image/*" multiple></label></div>
-<div id="bar"><i></i></div><div id="strip"></div><div id="see" hidden></div>
+<style>.pt{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0;min-height:60px}.pt b{font-size:18px}.todo{color:var(--act);font-weight:600;font-size:14px}.main{background:var(--act);color:var(--on);border-color:var(--act);font-weight:650;width:100%;min-height:56px}#nf{border:2px solid var(--act);border-radius:12px;padding:14px;margin:12px 0}#nmsg{color:var(--warn);font-size:15px;margin-top:8px}#nmsg button{margin:6px 6px 0 0;color:var(--ink)}#pq,#vdate{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:8px 10px}#pq{width:100%}#pbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 0 0}#who{font-size:22px;overflow-wrap:anywhere}#lcode{display:block;margin:12px auto;font:700 30px/1.3 ui-monospace,monospace;letter-spacing:2px}#lmsg{white-space:pre-line}</style>
+<style>.u-ok{color:light-dark(#0b6b3a,#7fdca6)}.u-bad{color:var(--warn)}.u-todo{color:var(--act)}[class^=u-]{font-size:15px;font-weight:600;font-style:normal}
+#chips{display:flex;gap:8px;overflow-x:auto;padding:14px 0 4px}#chips button{flex:none;text-align:left;min-height:56px;max-width:220px;line-height:1.35}#chips span{display:block;font-size:13px;color:var(--mut);white-space:nowrap}#chips [aria-pressed=true]{border:2px solid var(--act);background:var(--soft)}#eng{margin:10px 0 0;font-size:15px}#eng button{margin-left:6px;color:var(--ink)}
+#camv{position:fixed;inset:0;z-index:10;background:#000;color:#fff;display:grid;grid-template-rows:auto minmax(0,1fr) auto}#camv.fl video{opacity:.2}#cv{width:100%;height:100%;object-fit:contain}#camv p{padding:10px 16px;font-size:16px}#cwho{font-weight:650}#cbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:8px 16px 28px}#shut{width:78px;height:78px;border-radius:50%;background:#fff;border:6px solid #9aa;box-shadow:0 0 0 3px #fff}#cdone{justify-self:end;background:#ff8a4c;color:#241003;border:0;font-weight:650}#cwait{font-size:14px;color:#cfe6e5}
+#cerr,#upd{background:var(--wbg);color:var(--warn);border-radius:10px;padding:10px 12px;margin-bottom:10px}#cerr label{display:inline-grid;place-items:center;min-height:44px;padding:8px 14px;margin-top:8px;border-radius:10px;background:var(--act);color:var(--on);font-weight:650;position:relative}#cerr input{position:absolute;opacity:0;width:1px;height:1px}</style>
+<main><div id="upd" hidden style="margin-top:12px">有新版本。照片和药品都已存好。 <button id="updb">现在更新</button></div><div id="home">
+<section id="v0">
+<div class="hd"><h2>先选病人</h2><button id="pnew">新建病人</button></div>
+<form id="nf" hidden><div class="f" style="margin-top:0"><label class="full">Admission ID（必填）<input id="n-id" autocomplete="off" autocapitalize="characters"></label><label class="full">姓名（选填）<input id="n-name" autocomplete="off"></label><label class="full">出生日期（选填）<input id="n-dob" type="date"></label></div><div id="nmsg" role="status"></div><div class="act"><button type="submit" class="main" style="width:auto;flex:1">新建并开始拍照</button><button type="button" id="n-no">取消</button></div></form>
+<input id="pq" type="search" placeholder="搜索 Admission ID 或姓名" aria-label="搜索病人"><div id="plist" style="margin-top:10px"></div>
+<div style="padding:16px 0 32px;border-top:1px solid var(--line)"><button id="sync" class="main">上传到电脑</button></div>
+</section>
+<section id="v1" hidden>
+<div id="chips" role="group" aria-label="切换病人"></div>
+<div id="pbar"><h2 id="who"></h2><label class="mut">访视日期 <input id="vdate" type="date"></label><div id="ust" role="status" style="flex-basis:100%"></div></div>
+<div id="shoot"><button class="big a" id="cam">拍照</button><label class="big" id="alb">从相册选多张<input id="f2" type="file" accept="image/*" multiple></label></div>
+<div id="cerr" hidden><span id="cerrt"></span> 可以改用手机自带的相机：<br><label>用系统相机拍<input id="f1" type="file" accept="image/*" capture="environment"></label></div>
+<div id="bar"><i></i></div><p id="eng" role="status" hidden></p><div id="strip"></div><div id="see" hidden></div>
 <div class="hd"><h2 id="cnt">还没有药品</h2><button id="add">手工加一条</button></div>
 <p class="mut" id="tip">对着标签拍，一张里可以有几瓶药。瓶身是弯的，一面拍不全就转一下再拍，同一瓶会自动合在一起。</p>
 <div id="list"></div>
-<div class="act" style="padding:12px 0 32px;border-top:1px solid var(--line)"><button id="sync" style="background:var(--act);color:var(--on);border-color:var(--act);font-weight:650;flex:1 0 100%;min-height:56px">同步到电脑</button><button id="rep">复制试验结果</button><button id="new">清空，开始新一批</button><button id="undo" hidden>撤销清空</button></div>
+<div class="act" style="padding:12px 0 32px;border-top:1px solid var(--line)"><button id="sync2" class="main">上传到电脑</button><button id="rep">复制试验结果</button><button id="new">清空这位病人的照片和药</button></div>
 <p class="mut" id="msg" role="status" style="padding-bottom:32px"></p>
-</section>
+</section></div>
 <section id="v2" hidden>
 <div class="hd"><h2>本地药库</h2></div>
 <p class="mut">遇到过的药自动记在这台设备上，只记药名、规格和剂型，不记病人、用法和处方号。您改过的药名会记住，下次读到同样的写法直接改对。药库以电脑上的 Iris 为准，每次同步自动更新；修改和删除请在电脑上做。</p><p class="mut" id="libt"></p>
@@ -46,7 +60,8 @@ nav{display:flex;gap:4px;margin-top:12px}nav button{flex:1;border:0;border-radiu
 </section>
 </main>
 <style>#link{position:fixed;inset:0;background:var(--bg);z-index:9;overflow:auto;padding:16px}#link .box{max-width:460px;margin:0 auto}#lqr{max-width:340px;margin:12px auto;border-radius:8px;overflow:hidden}#lvid{width:140px;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block;margin:0 auto;background:#000}</style>
-<div id="link" hidden role="dialog" aria-modal="true" aria-label="同步到电脑"><div class="box"><h2>同步到电脑</h2><p id="lmsg" role="status" style="margin-top:8px"></p><div id="lqr"></div><video id="lvid" playsinline muted hidden></video><div class="act" style="justify-content:center"><button id="lcam" hidden>换后置摄像头</button><button id="lclose">关闭</button></div></div></div>
+<div id="camv" hidden role="dialog" aria-modal="true" aria-label="拍照"><p><span id="cwho"></span><br><span id="cinfo" role="status"></span></p><video id="cv" playsinline muted></video><div id="cbar"><span id="cwait"></span><button id="shut" aria-label="拍一张"></button><button id="cdone"><span id="cnum">完成</span></button></div></div>
+<div id="link" hidden role="dialog" aria-modal="true" aria-label="上传到电脑"><div class="box"><h2>上传到电脑</h2><p id="lmsg" role="status" style="margin-top:8px"></p><div id="lqr"></div><video id="lvid" playsinline muted hidden></video><button id="lcode" hidden aria-label="文件密码，点一下复制"></button><div class="act" style="justify-content:center"><button id="lsave" class="main" hidden>保存文件</button><button id="lcam" hidden>换后置摄像头</button><button id="lfile" hidden>连不上？存成文件</button><button id="lclose">关闭</button></div></div></div>
 <script src="jsqr.js"></script><script src="qrcode.js"></script><script src="link.js"></script>
 <script type="module" src="app.js"></script>
 </body></html>

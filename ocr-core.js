@@ -55,7 +55,7 @@ function crop(im, r, H) {
   return { o, W, H };
 }
 export async function createOcr(ort, files, opt = {}) {
-  const so = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }, det = await ort.InferenceSession.create(files.det, so), rec = await ort.InferenceSession.create(files.rec, so), keys = files.keys.replace(/\r/g, '').split('\n'); if (keys[keys.length - 1] === '') keys.pop(); keys.push(' ');
+  const so = { executionProviders: ['wasm'], graphOptimizationLevel: 'all', enableCpuMemArena: false, enableMemPattern: false }, det = await ort.InferenceSession.create(files.det, so), rec = await ort.InferenceSession.create(files.rec, so), keys = files.keys.replace(/\r/g, '').split('\n'); if (keys[keys.length - 1] === '') keys.pop(); keys.push(' ');
   const DET = opt.detSize || 1280;
   async function detect(im) {
     const k = Math.min(1, DET / Math.max(im.width, im.height)), W = Math.max(32, Math.round(im.width * k / 32) * 32), H = Math.max(32, Math.round(im.height * k / 32) * 32), s = resize(im, W, H), N = W * H, x = new Float32Array(3 * N);
