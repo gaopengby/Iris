@@ -21,7 +21,7 @@ function sync(it) {
   tellPc(it);
 }
 // ---- 识别 ----
-const VER = '第 6 版'; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
+const VER = '第 8 版', ENG = 8; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
 function onmsg(m) {
   if (m.type === 'load') { eng = { s: 'load', p: Math.min(99, Math.round(m.got / m.total * 100)) }; st(`正在准备识别程序 ${eng.p}%`); work(); }
   else if (m.type === 'start') { eng = { s: 'start' }; st('正在启动识别程序…'); work(); }
@@ -30,11 +30,18 @@ function onmsg(m) {
   else if (m.type === 'step') { bar(m.p * 100); guard(); }
   else if (m.type === 'done' || m.type === 'fail') {
     clearTimeout(dog); const [n, no] = split(m.id), s = sh(n).get(no), B = bt(n); busy = false; now = ''; bar(0); if (!s) return next(); s.run = false;
-    if (m.type === 'done') { restarts = 0; s.lines = m.lines.map(l => l.t); const es = parsePhoto(m.lines, lib); s.found = es.length; s.ok = true; es.forEach(e => { if (e.name) e.name = nice(e.name); sync(addEntry(B.items, e, no, () => ({ id: ++B.n }))); }); B.stat.push({ id: no, ms: m.ms, n: es.length, turned: m.turned, w: m.width, h: m.height, lines: m.lines.length });
+    if (m.type === 'done') { restarts = 0; s.lines = m.lines.map(l => l.t); const es = parsePhoto(m.lines, lib); s.found = es.length; s.ok = true; es.forEach(e => { if (e.name) e.name = nice(e.name); const n0 = B.items.length, it = addEntry(B.items, e, no, () => ({ id: ++B.n })); if (B.items.length > n0) reuse(B, it, no); sync(it); }); B.stat.push({ id: no, ms: m.ms, n: es.length, turned: m.turned, w: m.width, h: m.height, lines: m.lines.length });
       if (n === cur) $('cinfo').textContent = `第 ${no} 张：` + (es.length ? `识别到 ${es.length} 种药` + (es.some(e => e.name) ? '，' + es.filter(e => e.name).map(e => `${e.name} ${e.strength}`.trim()).join('、') : '，没读到药名，请拍有药名的一面') : '没有读到药品，请靠近一点、对准标签再拍'); }
     else { s.err = m.msg; B.stat.push({ id: no, err: m.msg }); if (n === cur) $('cinfo').textContent = `第 ${no} 张没有识别成功`; }
     save(n); idb.put(m.id, s); draw(); next();
   }
+}
+// 重新识别时，同一瓶药沿用原来的编号，电脑上就会补全原来那条，而不是多出一条
+function reuse(B, it, no) { const c = (B.old || []).filter(o => o.photos.includes(no)), o = c.find(o => o.rx.some(r => it.rx.includes(r))) || (c.length === 1 ? c[0] : null); if (o) { it.uid = o.uid; it.up = o.up; B.old = B.old.filter(x => x !== o); } }
+// 用新版识别程序把这位病人的照片重读一遍。手工改过的药保留
+function rescan(n) {
+  const B = bt(n), a = [...sh(n)].filter(([, s]) => s.blob); if (!a.length) return; const keepIt = i => Object.keys(i.edited).length || !i.photos.length; B.old = B.items.filter(i => !keepIt(i)).map(i => ({ uid: i.uid, photos: i.photos, rx: i.rx, up: i.up }));
+  for (const i of B.items) if (!keepIt(i)) { i.name = ''; const u = i.uid; sync(i); i.uid = u; } B.items = B.items.filter(keepIt); B.stat = []; for (const [no, s] of a) { s.ok = false; s.err = ''; s.tries = 0; s.lines = null; const k = n + '/' + no; if (!queue.includes(k) && now !== k) queue.push(k); idb.put(k, s); } B.eng = ENG; save(n); draw(); next();
 }
 function dead(msg) { eng = { s: 'dead', msg }; ready = false; st('识别程序没有启动'); work(); }
 async function boot2() { try { main = await import('./worker.js'); await main.load(onmsg); } catch (e) { dead(e.message); } }
@@ -44,7 +51,7 @@ function revive() { clearTimeout(dog); const id = now; now = ''; busy = false; r
 const guard = () => { clearTimeout(dog); if (W) dog = setTimeout(revive, 60000); };
 async function decode(f) {
   const url = URL.createObjectURL(f), im = new Image(); im.src = url; try { await im.decode(); } catch { throw Error('这张图片打不开'); }
-  const k = Math.min(1, 2600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, c.width, c.height);
+  const k = Math.min(1, 3840 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, c.width, c.height);
   const d = x.getImageData(0, 0, c.width, c.height); c.width = c.height = 0; return { buf: d.data.buffer, w: d.width, h: d.height };
 }
 // 照片存在手机的数据库里，关掉页面也不会丢
@@ -55,7 +62,7 @@ const idb = { db: null, async open() { try { this.db = await new Promise((r, j) 
 function wipe(n) { for (const [i, s] of sh(n)) { URL.revokeObjectURL(s.url); idb.del(n + '/' + i); } sh(n).clear(); for (let i = queue.length; i--;) if (split(queue[i])[0] === n) queue.splice(i, 1); const o = bt(n); BT[n] = { ...fresh(), n: o.n, ph: o.ph }; store(n); if (n === cur) S = BT[n]; }
 const uploaded = b => b.how === 'link' && b.rev > 0 && b.rev === b.sentRev; // 只有电脑回复“收到”才算
 function take(files) {
-  if (!cur) return; if (uploaded(S) && S.date !== today()) wipe(cur); S.date ||= today(); // 上次的已上传，这是新的一次访视
+  if (!cur) return; if (uploaded(S) && (S.made || S.date) !== today()) wipe(cur); S.date ||= today(); S.made ||= today(); if (!shots.size) S.eng = ENG; // 上次的已上传，这是新的一次访视
   for (const f of files) { const no = ++S.ph, s = { blob: f, url: URL.createObjectURL(f) }; shots.set(no, s); queue.push(cur + '/' + no); idb.put(cur + '/' + no, s); } save(); draw(); next();
 }
 async function next() {
@@ -68,10 +75,10 @@ function work() {
   if (eng.s === 'dead') { t = `识别程序没有启动：${eng.msg}。照片都已存好。`; b = btn('重试', () => { restarts = 0; main = null; boot(); work(); }); }
   else if (left) t = eng.s === 'load' ? `照片已存好。识别程序还在准备（${eng.p}%），好了会自动识别这 ${left} 张。` : eng.s === 'start' ? `照片已存好，识别程序正在启动，马上开始识别 ${left} 张。` : `正在识别，还剩 ${left} 张…`;
   else if (bad) { t = `${bad} 张没有识别成功。`; b = btn('重新识别', () => { for (const [no, s] of shots) if (s.err) { s.err = ''; s.tries = 0; queue.push(cur + '/' + no); idb.put(cur + '/' + no, s); } draw(); next(); }); }
-  else if (a.length) t = `${a.length} 张照片都识别完了。`;
+  else if (a.length) { t = `${a.length} 张照片都识别完了。`; b = btn('全部重新识别', () => rescan(cur)); }
   el.hidden = !t; el.className = eng.s === 'dead' || bad && !left ? 'w' : 'mut'; el.replaceChildren(t, ...(b ? [' ', b] : [])); $('cwait').textContent = eng.s === 'ready' ? (left ? `还有 ${left} 张在识别` : '') : eng.s === 'dead' ? '识别程序没有启动，照片会先存着' : `识别程序准备中 ${eng.p ? eng.p + '%' : ''}，可以先拍`; status();
 }
-async function jpg(d) { const c = document.createElement('canvas'); c.width = d.w; c.height = d.h; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d.buf), d.w, d.h), 0, 0); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .88)); c.width = 0; if (!b) throw Error('照片存不下来，手机空间可能不够'); return b; }
+async function jpg(d) { const c = document.createElement('canvas'); c.width = d.w; c.height = d.h; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d.buf), d.w, d.h), 0, 0); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .85)); c.width = 0; if (!b) throw Error('照片存不下来，手机空间可能不够'); return b; }
 // ---- 病人 ----
 const nid = s => String(s ?? '').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).toUpperCase().replace(/[^A-Z0-9]/g, '');
 function near(a, b) { // 只差一位，或相邻两位颠倒
@@ -104,7 +111,7 @@ function create(sure) {
   people[n] = { id, name: $('n-name').value.trim(), dob: $('n-dob').value, mine: true }; put('iris.pts1', people); done(n);
 }
 $('plist').onclick = e => { const b = e.target.closest('[data-pt]'); if (b) go(b.dataset.pt); }; $('pq').oninput = pats; $('pnew').onclick = () => newForm(true); $('n-no').onclick = () => newForm(false); $('nf').onsubmit = e => { e.preventDefault(); create(false); }; $('n-id').oninput = () => $('nmsg').replaceChildren();
-$('vdate').onchange = e => { const v = e.target.value; if (!v || v > today()) { e.target.value = S.date || today(); return say('访视日期不能晚于今天。'); } S.date = v; save(); };
+$('vdate').onchange = e => { const v = e.target.value; if (v) { S.date = v; save(); } };
 // ---- 界面 ----
 function strip() { const x = $('strip').scrollLeft; $('strip').innerHTML = [...shots].map(([id, s]) => `<button data-see="${id}" aria-label="第 ${id} 张"><img src="${s.url}" alt=""><span>${s.err ? '失败' : s.ok ? s.found + ' 种药' : s.run ? '识别中…' : '等待识别'}</span></button>`).join(''); $('strip').scrollLeft = x; }
 function see() { const s = shots.get(view); $('see').hidden = !s; if (!s) return; $('see').innerHTML = `<img src="${s.url}" alt="第 ${view} 张照片"><p class="mut">${s.err ? esc(s.err) : s.lines ? '手机读到的文字' : '还没识别完'}</p><pre>${esc((s.lines || []).join('\n'))}</pre><button data-see="${view}">收起</button>`; }
@@ -119,7 +126,7 @@ function list() {
   $('list').innerHTML = S.items.map(i => `<div class="d" data-id="${i.id}"><button data-open="${i.id}" aria-expanded="${open === i.id}">${head(i)}</button>${open === i.id ? `<div class="f">${FIELDS.map(f => `<label class="${f === 'name' ? 'full' : ''}">${LBL[f]}<input id="e-${i.id}-${f}" data-f="${f}" value="${esc(i[f])}" autocomplete="off"${f === 'name' ? ' list="names"' : ''}></label>`).join('')}</div><div class="act">${S.items.length > 1 ? `<select id="m-${i.id}" data-merge aria-label="合并到另一条" style="min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);max-width:100%"><option value="">和另一条合并…</option>${S.items.filter(x => x !== i).map(x => `<option value="${x.id}">${esc(x.name || '药名未读到')} ${esc(x.strength)}</option>`).join('')}</select>` : ''}${i.src.length > 1 ? '<button data-split>拆开成几条</button>' : ''}<button data-del>删除</button><button data-open="${i.id}">完成</button></div>` : ''}</div>`).join('') + `<datalist id="names">${Object.values(lib).filter(d => d.trusted).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist>`;
 }
 function libs() { const q = key($('q').value), L = Object.entries(lib).filter(([k]) => k.includes(q)).sort((a, b) => a[0] < b[0] ? -1 : 1); $('libt').textContent = get('iris.libat', '') ? '上次和电脑同步：' + get('iris.libat', '') : '还没有和电脑同步过。'; if (rx.v) $('libt').textContent += `；美国官方药名库 ${rx.v.slice(0, 4)} 年 ${+rx.v.slice(4)} 月版，${Object.keys(rx.d).length} 个药名`; $('libn').textContent = Object.keys(lib).length || ''; $('lib').innerHTML = L.length ? L.map(([k, d]) => `<div class="d" style="display:flex;gap:10px;align-items:start;justify-content:space-between"><div><b>${esc(d.name)}</b><span class="mut">${esc([...d.strengths, ...d.forms.map(nice)].join('，'))}${d.strengths.length ? '；' : ''}遇到 ${+d.count} 瓶${d.trusted ? '' : '；拼写待核对'}</span>${d.aliases.length ? `<br><span class="mut">会自动改对：${esc(d.aliases.join('，'))}</span>` : ''}</div></div>`).join('') : '<p class="mut" style="padding:12px 0">这里还没有药。拍过的药会自动出现。</p>'; }
-function draw() { $('v0').hidden = !!cur; $('v1').hidden = !cur; pats(); if (cur) { const p = people[cur]; $('who').textContent = `${p.id} ${p.name}`; $('vdate').value = S.date || today(); $('vdate').max = today(); work(); } const a = document.activeElement, id = a?.id, p = a?.selectionStart; strip(); see(); list(); libs(); if (id?.startsWith('e-') && $(id)) { $(id).focus({ preventScroll: true }); try { $(id).setSelectionRange(p, p); } catch { } } if (nosave) $('msg').textContent = '这个浏览器不允许保存，关掉页面后记录会丢失。请不要用无痕模式。'; }
+function draw() { $('v0').hidden = !!cur; $('v1').hidden = !cur; pats(); if (cur) { const p = people[cur]; $('who').textContent = `${p.id} ${p.name}`; $('vdate').value = S.date || today(); work(); } const a = document.activeElement, id = a?.id, p = a?.selectionStart; strip(); see(); list(); libs(); if (id?.startsWith('e-') && $(id)) { $(id).focus({ preventScroll: true }); try { $(id).setSelectionRange(p, p); } catch { } } if (nosave) $('msg').textContent = '这个浏览器不允许保存，关掉页面后记录会丢失。请不要用无痕模式。'; }
 const say = (t, b = 'msg') => { $(b).textContent = t; }, by = id => S.items.find(i => i.id === +id);
 async function copy(t, b, box) { try { await navigator.clipboard.writeText(t); say('已复制，可以直接粘贴给 Claude 或发给自己。', b); } catch { const x = document.createElement('textarea'); x.value = t; x.style.width = '100%'; x.rows = 6; $(b).replaceChildren('浏览器不让自动复制，请长按下面的文字全选复制。', x); } }
 for (const f of ['f1', 'f2']) $(f).addEventListener('change', e => { take([...e.target.files]); e.target.value = ''; });
@@ -127,10 +134,10 @@ for (const f of ['f1', 'f2']) $(f).addEventListener('change', e => { take([...e.
 let cam = null; const shut = () => { cam?.getTracks().forEach(t => t.stop()); cam = null; $('camv').hidden = true; $('cv').srcObject = null; };
 $('cam').onclick = async () => {
   if (!cur || cam) return; $('cerr').hidden = true;
-  try { if (!navigator.mediaDevices?.getUserMedia) throw Error('这里不能直接打开摄像头'); const c = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } }); cam = c; $('cv').srcObject = c; $('cwho').textContent = `${people[cur].id} ${people[cur].name}`; $('cinfo').textContent = '对准标签，一张里可以有几瓶药'; $('cnum').textContent = '完成'; $('camv').hidden = false; work(); await $('cv').play().catch(() => {}); }
+  try { if (!navigator.mediaDevices?.getUserMedia) throw Error('这里不能直接打开摄像头'); const c = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }); cam = c; $('cv').srcObject = c; $('cwho').textContent = `${people[cur].id} ${people[cur].name}`; $('cinfo').textContent = '让标签占满画面宽度。一张里可以有几瓶药'; $('cnum').textContent = '完成'; $('camv').hidden = false; work(); await $('cv').play().catch(() => {}); }
   catch (e) { shut(); $('cerr').hidden = false; $('cerrt').textContent = e.name === 'NotAllowedError' ? '没有允许使用摄像头，或这里不能直接打开摄像头。' : '摄像头打不开。'; }
 };
-let shotN = 0; $('shut').onclick = async () => { const v = $('cv'); if (!cam || !v.videoWidth) return; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); $('camv').classList.add('fl'); setTimeout(() => $('camv').classList.remove('fl'), 120); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .92)); c.width = 0; if (b && cam) { take([b]); $('cnum').textContent = `完成（${++shotN} 张）`; } };
+let shotN = 0; $('shut').onclick = async () => { const v = $('cv'); if (!cam || !v.videoWidth) return; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); $('camv').classList.add('fl'); setTimeout(() => $('camv').classList.remove('fl'), 120); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)); c.width = 0; if (b && cam) { take([b]); $('cnum').textContent = `完成（${++shotN} 张）`; } };
 $('cdone').onclick = () => { shut(); shotN = 0; draw(); }; document.addEventListener('visibilitychange', () => { if (document.hidden && cam) { shut(); shotN = 0; } });
 $('strip').onclick = $('see').onclick = e => { const b = e.target.closest('[data-see]'); if (b) { view = view === +b.dataset.see ? 0 : +b.dataset.see; see(); } };
 $('list').addEventListener('input', e => { const f = e.target.dataset.f; if (!f) return; const c = e.target.closest('.d'), i = by(c.dataset.id); i[f] = e.target.value; i.edited[f] = true; if (f === 'pharmacy' && i.stores.length < 2) i.stores = i.pharmacy ? [i.pharmacy] : []; save(); c.querySelector('button').innerHTML = head(i); });
@@ -174,7 +181,7 @@ function pack() {
     return { id: p.id, name: p.name || '', dob: p.dob || '', date: B.date || today(), items: B.items.map(i => { i.uid ||= uid(); return { uid: i.uid, ...Object.fromEntries(FIELDS.map(f => [f, i[f] || ''])), photos: i.photos, stores: i.stores, was: i.up || {}, note: [i.note, ...Object.entries(i.conflict).filter(([f]) => !i.edited[f]).map(([f, v]) => `${LBL[f]}另一张照片是 ${v}`)].filter(Boolean).join('；') }; }) }; }) };
   ns.forEach(store); return { parts: [{ name: 'manifest.json', blob: new Blob([JSON.stringify(man)]) }, ...parts], revs, seen };
 }
-const sentNow = (n, rev, how) => { const B = bt(n); B.fail = ''; const t = new Date().toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); if (how === 'file') B.fileAt = t; else { B.sentRev = rev; B.how = how; B.sent = t; B.fileAt = ''; } store(n); }, notSent = (me, why) => { for (const n in me.pack?.revs || {}) if (!me.okd?.has(n)) { bt(n).fail = why; store(n); } draw(); };
+const sentNow = (n, rev, how) => { const B = bt(n); B.fail = ''; const t = new Date().toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); if (how === 'file') B.fileAt = t; else { B.sentRev = rev; B.how = how; B.sent = t; B.sentAt = Date.now(); B.fileAt = ''; } store(n); }, notSent = (me, why) => { for (const n in me.pack?.revs || {}) if (!me.okd?.has(n)) { bt(n).fail = why; store(n); } draw(); };
 async function push(me, ch) {
   me.stop?.(); me.stream?.getTracks().forEach(t => t.stop()); $('lvid').hidden = true; $('lcam').hidden = true; $('lfile').hidden = true; $('lqr').replaceChildren(); const k = me.pack = pack(), snap = {}; for (const p in k.revs) snap[p] = bt(p).items.map(i => [i.uid, Object.fromEntries(FIELDS.map(f => [f, i[f] || '']))]); me.snap = snap; let n = 0;
   for (const p of k.parts) { lm(p.name === 'manifest.json' ? '已连上，正在传…' : `正在传第 ${++n} 张照片，共 ${k.parts.length - 1} 张…`); await IrisLink.send(ch, p.name, p.blob); } lm('传完了，等电脑保存…'); await IrisLink.send(ch, 'end', new Blob([]));
@@ -200,6 +207,7 @@ $('updb').onclick = () => location.reload();
 (async () => {
   try { localStorage.removeItem('iris.s1'); navigator.storage?.persist?.(); } catch { } await idb.open();
   for (const k of await idb.keys() || []) { const [n, no] = split(k), r = await idb.get(k); if (!r?.blob || !people[n]) continue; sh(n).set(no, { ...r, url: URL.createObjectURL(r.blob) }); if (!r.ok && !r.err) queue.push(k); }
-  for (const n in people) { SH[n] = new Map([...sh(n)].sort((a, b) => a[0] - b[0])); const b = bt(n); if (uploaded(b) && b.date && Date.now() - new Date(b.date) > 7 * 864e5) wipe(n); }
-  const c = get('iris.cur1', ''); go(people[c] ? c : ''); boot();
+  for (const n in people) { SH[n] = new Map([...sh(n)].sort((a, b) => a[0] - b[0])); const b = bt(n); if (uploaded(b) && b.sentAt && Date.now() - b.sentAt > 7 * 864e5) wipe(n); }
+  const c = get('iris.cur1', ''); for (const n in people) { const b = bt(n); if ((b.eng || 0) < ENG && sh(n).size && b.items.some(i => !i.name || !i.dose && !i.frequency)) rescan(n); } // 新版识别更准：没读全的自动重读一次
+  go(people[c] ? c : ''); boot();
 })();

@@ -54,31 +54,45 @@ function crop(im, r, H) {
   }
   return { o, W, H };
 }
+// 新旧两代模型的输入处理不同：norm 为 true 时按官方方式归一化
 export async function createOcr(ort, files, opt = {}) {
   const so = { executionProviders: ['wasm'], graphOptimizationLevel: 'all', enableCpuMemArena: false, enableMemPattern: false }, det = await ort.InferenceSession.create(files.det, so), rec = await ort.InferenceSession.create(files.rec, so), keys = files.keys.replace(/\r/g, '').split('\n'); if (keys[keys.length - 1] === '') keys.pop(); keys.push(' ');
-  const DET = opt.detSize || 1280;
-  async function detect(im) {
-    const k = Math.min(1, DET / Math.max(im.width, im.height)), W = Math.max(32, Math.round(im.width * k / 32) * 32), H = Math.max(32, Math.round(im.height * k / 32) * 32), s = resize(im, W, H), N = W * H, x = new Float32Array(3 * N);
-    for (let i = 0; i < N; i++) { x[i] = s.data[i * 4 + 2] / 255; x[N + i] = s.data[i * 4 + 1] / 255; x[2 * N + i] = s.data[i * 4] / 255; }
-    const r = await det.run({ x: new ort.Tensor('float32', x, [1, 3, H, W]) }), p = r[det.outputNames[0]].data, sx = im.width / W, sy = im.height / H;
+  const DET = opt.detSize || 1280, dn = opt.detNorm ?? false, rn = opt.recNorm ?? false, ZOOM = opt.zoom ?? true, M = [.485, .456, .406], D = [.229, .224, .225], di = det.inputNames[0], ri = rec.inputNames[0];
+  async function detect(im, size = DET, up = 1) {
+    const k = Math.min(up, size / Math.max(im.width, im.height)), W = Math.max(32, Math.round(im.width * k / 32) * 32), H = Math.max(32, Math.round(im.height * k / 32) * 32), s = resize(im, W, H), N = W * H, x = new Float32Array(3 * N);
+    for (let c = 0; c < 3; c++) { const a = dn ? M[c] : 0, b = dn ? D[c] : 1; for (let i = 0; i < N; i++) x[c * N + i] = (s.data[i * 4 + 2 - c] / 255 - a) / b; }
+    const r = await det.run({ [di]: new ort.Tensor('float32', x, [1, 3, H, W]) }), p = r[det.outputNames[0]].data, sx = im.width / W, sy = im.height / H;
     return findBoxes(p, W, H).map(b => ({ cx: b.cx * sx, cy: b.cy * sy, w: b.w * sx, h: b.h * sy, a: b.a }));
   }
   async function read(im, b) {
-    const { o, W, H } = crop(im, b, 48), r = (await rec.run({ x: new ort.Tensor('float32', o, [1, 3, H, W]) }))[rec.outputNames[0]], T = r.dims[1], C = r.dims[2], d = r.data; let t = '', sum = 0, n = 0, last = 0;
+    const { o, W, H } = crop(im, b, 48); if (rn) for (let i = 0; i < o.length; i++) o[i] = o[i] * 2 - 1; const r = (await rec.run({ [ri]: new ort.Tensor('float32', o, [1, 3, H, W]) }))[rec.outputNames[0]], T = r.dims[1], C = r.dims[2], d = r.data; let t = '', sum = 0, n = 0, last = 0;
     for (let i = 0; i < T; i++) { let m = 0, v = -1; for (let c = 0, q = i * C; c < C; c++) if (d[q + c] > v) { v = d[q + c]; m = c; } if (m && m !== last) { t += keys[m - 1] ?? ''; sum += v; n++; } last = m; }
     return { t: t.trim(), s: n ? sum / n : 0 };
   }
-  const flip = b => ({ ...b, a: b.a + Math.PI });
+  const flip = b => ({ ...b, a: b.a + Math.PI }), med = a => a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : 0;
+  // 瓶子只占画面一小块时字太小：把有字的几块分别切出来放大，再找一遍
+  function regions(B, im) {
+    const R = B.map(b => { const c = Math.abs(Math.cos(b.a)), s = Math.abs(Math.sin(b.a)), w = (b.w * c + b.h * s) / 2, h = (b.w * s + b.h * c) / 2, g = b.h * 1.6; return { x0: b.cx - w - g, x1: b.cx + w + g, y0: b.cy - h - g, y1: b.cy + h + g, h: [b.h], n: 1 }; });
+    for (let again = true; again;) { again = false; out: for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) { const a = R[i], b = R[j]; if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) { R[i] = { x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1), h: a.h.concat(b.h), n: a.n + b.n }; R.splice(j, 1); again = true; break out; } } }
+    return R.filter(r => r.n > 1).sort((a, b) => b.n - a.n).slice(0, 5).map(r => { const x = Math.max(0, Math.floor(r.x0)), y = Math.max(0, Math.floor(r.y0)); return { x, y, w: Math.min(im.width, Math.ceil(r.x1)) - x, h: Math.min(im.height, Math.ceil(r.y1)) - y, th: med(r.h), n: r.n }; });
+  }
+  const cut = (im, r) => { const o = new Uint8ClampedArray(r.w * r.h * 4); for (let y = 0; y < r.h; y++) { const s = ((r.y + y) * im.width + r.x) * 4; o.set(im.data.subarray(s, s + r.w * 4), y * r.w * 4); } return { data: o, width: r.w, height: r.h }; };
+  async function zoomIn(im, B) {
+    const k0 = Math.min(1, (opt.first || DET) / Math.max(im.width, im.height)); let out = B; 
+    for (const r of regions(B, im)) { const k1 = Math.min(2, DET / Math.max(r.w, r.h)); if (k1 < k0 * 1.25) continue; const N = (await detect(cut(im, r), DET, 2)).map(b => ({ ...b, cx: b.cx + r.x, cy: b.cy + r.y })); if (!N.length) continue; out = out.filter(b => !(b.cx > r.x && b.cx < r.x + r.w && b.cy > r.y && b.cy < r.y + r.h)).concat(N); }
+    return out;
+  }
   return async function recognize(im, onStep = () => {}) {
-    let B = await detect(im), turned = 0; onStep(.35);
+    let B = await detect(im, opt.first || DET), turned = 0; onStep(.2);
     // 瓶子横放：多数文字框是竖的，先把照片转正
     const tall = B.filter(b => b.h > b.w * 1.6), wide = B.filter(b => b.w > b.h * 1.6), len = L => L.reduce((s, b) => s + Math.max(b.w, b.h), 0);
-    if (len(tall) > len(wide) * 1.2 && tall.length > 1) { im = rotate(im, 90); turned = 90; B = await detect(im); }
+    if (len(tall) > len(wide) * 1.2 && tall.length > 1) { im = rotate(im, 90); turned = 90; B = await detect(im, opt.first || DET); }
     // 倒放：用最长的几行比较正反两种读法
     const top = B.slice().sort((a, b) => b.w - a.w).slice(0, 4); let up = 0, dn = 0; for (const b of top) { up += (await read(im, b)).s; dn += (await read(im, flip(b))).s; }
     if (dn > up + .15 * top.length) { im = rotate(im, 180); turned += 180; B = B.map(b => ({ ...b, cx: im.width - b.cx, cy: im.height - b.cy })); }
+    if (ZOOM) B = await zoomIn(im, B); onStep(.4);
     B = B.filter(b => b.w > b.h * .6).sort((a, b) => a.cy - b.cy).slice(0, 160); const out = [];
-    for (let i = 0; i < B.length; i++) { const r = await read(im, B[i]); if (r.t && r.s > .55) out.push({ ...B[i], ...r }); if (i % 3 === 0) onStep(.4 + .6 * i / B.length); }
+    for (let i = 0; i < B.length; i++) { const r = await read(im, B[i]); if (r.t && r.s > .5) out.push({ ...B[i], ...r }); if (i % 3 === 0) onStep(.4 + .6 * i / B.length); }
     return { lines: out, turned, width: im.width, height: im.height };
   };
 }
