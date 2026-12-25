@@ -30,7 +30,7 @@ nav{display:flex;gap:4px;margin-top:12px}nav button{flex:1;border:0;border-radiu
 <style>.pt{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0;min-height:60px}.pt b{font-size:18px}.todo{color:var(--act);font-weight:600;font-size:14px}.main{background:var(--act);color:var(--on);border-color:var(--act);font-weight:650;width:100%;min-height:56px}#nf{border:2px solid var(--act);border-radius:12px;padding:14px;margin:12px 0}#nmsg{color:var(--warn);font-size:15px;margin-top:8px}#nmsg button{margin:6px 6px 0 0;color:var(--ink)}#pq,#vdate{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:8px 10px}#pq{width:100%}#pbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 0 0}#who{font-size:22px;overflow-wrap:anywhere}#lcode{display:block;margin:12px auto;font:700 30px/1.3 ui-monospace,monospace;letter-spacing:2px}#lmsg{white-space:pre-line}</style>
 <style>.u-ok{color:light-dark(#0b6b3a,#7fdca6)}.u-bad{color:var(--warn)}.u-todo{color:var(--act)}[class^=u-]{font-size:15px;font-weight:600;font-style:normal}
 #chips{display:flex;gap:8px;overflow-x:auto;padding:14px 0 4px}#chips button{flex:none;text-align:left;min-height:56px;max-width:220px;line-height:1.35}#chips span{display:block;font-size:13px;color:var(--mut);white-space:nowrap}#chips [aria-pressed=true]{border:2px solid var(--act);background:var(--soft)}#eng{margin:10px 0 0;font-size:15px}#eng button{margin-left:6px;color:var(--ink)}
-#camv{position:fixed;inset:0;z-index:10;background:#000;color:#fff;display:grid;grid-template-rows:auto minmax(0,1fr) auto}#camv.fl video{opacity:.2}#cv{width:100%;height:100%;object-fit:contain}#camv p{padding:10px 16px;font-size:16px}#cwho{font-weight:650}#cbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:8px 16px 28px}#shut{width:78px;height:78px;border-radius:50%;background:#fff;border:6px solid #9aa;box-shadow:0 0 0 3px #fff}#cdone{justify-self:end;background:#ff8a4c;color:#241003;border:0;font-weight:650}#cwait{font-size:14px;color:#cfe6e5}
+#camv{position:fixed;inset:0;z-index:10;background:#000;color:#fff;display:grid;grid-template-rows:auto minmax(0,1fr) auto}#camv.fl video{opacity:.2}#cv{width:100%;height:100%;object-fit:contain}#camv p{padding:10px 16px;font-size:16px}#cwho{font-weight:650}#cbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:8px 16px 28px}#shut{width:78px;height:78px;border-radius:50%;background:#fff;border:6px solid #9aa;box-shadow:0 0 0 3px #fff}#cdone{justify-self:end;background:#ff8a4c;color:#241003;border:0;font-weight:650}#cnext{background:transparent;color:#fff;border-color:#9ab}#cwait{font-size:14px;color:#cfe6e5}
 #cerr,#upd{background:var(--wbg);color:var(--warn);border-radius:10px;padding:10px 12px;margin-bottom:10px}#cerr label{display:inline-grid;place-items:center;min-height:44px;padding:8px 14px;margin-top:8px;border-radius:10px;background:var(--act);color:var(--on);font-weight:650;position:relative}#cerr input{position:absolute;opacity:0;width:1px;height:1px}</style>
 <main><div id="upd" hidden style="margin-top:12px">有新版本。照片和药品都已存好。 <button id="updb">现在更新</button></div><div id="home">
 <section id="v0">
@@ -42,25 +42,38 @@ nav{display:flex;gap:4px;margin-top:12px}nav button{flex:1;border:0;border-radiu
 <section id="v1" hidden>
 <div id="chips" role="group" aria-label="切换病人"></div>
 <div id="pbar"><h2 id="who"></h2><label class="mut">访视日期 <input id="vdate" type="date"></label><div id="ust" role="status" style="flex-basis:100%"></div></div>
-<div id="shoot"><button class="big a" id="cam">拍照</button><label class="big" id="alb">从相册选多张<input id="f2" type="file" accept="image/*" multiple></label></div>
+<style>#sub{display:flex;gap:8px;margin-top:14px}#sub button{flex:1;font-weight:600}#sub [aria-selected=true]{background:var(--top);color:#fff;border-color:var(--top)}#again{background:var(--soft);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:15px}
+.sug{display:flex;flex-direction:column;border:1px solid var(--act);border-radius:8px;margin-top:4px;overflow:hidden}.sug:empty{display:none}.sug button{border:0;border-radius:0;border-bottom:1px solid var(--line);text-align:left;color:var(--ink);font-size:16px}.sug button:last-child{border:0}.sug.row{flex-flow:row wrap;border:0;gap:6px}.sug.row button{border:1px solid var(--line);border-radius:8px}
+#kwb{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}#kwb button{text-align:left}#kwb [aria-pressed=true]{background:var(--top);color:#fff;border-color:var(--top)}#i-kw{width:100%;font-size:16px;line-height:1.5;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:10px;font-family:inherit}</style>
+<div id="again" hidden><span id="againt"></span> <button id="againb">开始新的访视</button></div>
+<div id="sub" role="tablist"><button id="s1" role="tab" aria-selected="true">照片和药品</button><button id="s2" role="tab" aria-selected="false">访视关键词 <span id="kwn"></span></button></div>
+<div id="p2" hidden>
+<div class="hd"><h2>访视关键词</h2></div><p class="mut">点一下加入，再点一下去掉。也可以直接打字，每行一条，中文或英文都可以。</p>
+<div id="kwb"></div><textarea id="i-kw" rows="8" aria-label="访视关键词，每行一条" placeholder="每行一条"></textarea>
+<div class="act"><button id="kwt">插入提示词清单</button></div>
+<div class="hd" style="margin-top:14px"><h2>生命体征</h2><span class="mut">都可以不填</span></div>
+<div class="f" id="vit" style="margin-top:0"><label>收缩压 mmHg<input id="i-sys" inputmode="numeric" autocomplete="off"></label><label>舒张压 mmHg<input id="i-dia" inputmode="numeric" autocomplete="off"></label><label>心率 次/分<input id="i-hr" inputmode="numeric" autocomplete="off"></label><label>呼吸 次/分<input id="i-rr" inputmode="numeric" autocomplete="off"></label><label>血氧 %<input id="i-spo2" inputmode="numeric" autocomplete="off"></label><span></span><label>体温<input id="i-temp" inputmode="decimal" autocomplete="off"></label><label>体温单位<select id="i-temp_unit"><option value="F">°F</option><option value="C">°C</option></select></label><label>体重<input id="i-weight" inputmode="decimal" autocomplete="off"></label><label>体重单位<select id="i-weight_unit"><option>lbs</option><option>kg</option></select></label></div>
+<div class="f"><label class="full">药物不良反应（没有请写 None，留空表示没有询问）<input id="i-adverse" autocomplete="off"></label></div>
+<p class="mut" style="padding:12px 0">自动保存，上传时和照片一起存进电脑上的这次访视。</p></div>
+<div id="p1"><div id="shoot"><button class="big a" id="cam">拍照</button><label class="big" id="alb">从相册选多张<input id="f2" type="file" accept="image/*" multiple></label></div>
 <div id="cerr" hidden><span id="cerrt"></span> 可以改用手机自带的相机：<br><label>用系统相机拍<input id="f1" type="file" accept="image/*" capture="environment"></label></div>
 <div id="bar"><i></i></div><p id="eng" role="status" hidden></p><div id="strip"></div><div id="see" hidden></div>
 <div class="hd"><h2 id="cnt">还没有药品</h2><button id="add">手工加一条</button></div>
 <p class="mut" id="tip">对着标签拍，一张里可以有几瓶药。瓶身是弯的，一面拍不全就转一下再拍，同一瓶会自动合在一起。</p>
-<div id="list"></div>
-<div class="act" style="padding:12px 0 32px;border-top:1px solid var(--line)"><button id="sync2" class="main">上传到电脑</button><button id="rep">复制试验结果</button><button id="new">清空这位病人的照片和药</button></div>
+<div id="list"></div></div>
+<div class="act" style="padding:12px 0 32px;border-top:1px solid var(--line)"><button id="sync2" class="main">上传到电脑</button><button id="rep">复制试验结果</button><button id="new">清空这位病人的内容</button></div>
 <p class="mut" id="msg" role="status" style="padding-bottom:32px"></p>
 </section></div>
 <section id="v2" hidden>
-<div class="hd"><h2>本地药库</h2></div>
+<div class="hd"><h2>药库</h2></div>
 <p class="mut">遇到过的药自动记在这台设备上，只记药名、规格和剂型，不记病人、用法和处方号。您改过的药名会记住，下次读到同样的写法直接改对。药库以电脑上的 Iris 为准，每次同步自动更新；修改和删除请在电脑上做。</p><p class="mut" id="libt"></p>
-<div style="padding:12px 0"><input id="q" type="search" placeholder="搜索药名" aria-label="搜索药名"></div><div id="lib"></div>
+<div style="padding:12px 0"><input id="q" type="search" placeholder="输入两个以上字母，拼错也能找" aria-label="搜索自己的药库和美国官方药名库" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div id="lib"></div>
 <div class="act" style="padding-bottom:16px"><button id="exp">复制整个药库</button></div>
 <p class="mut" id="msg2" role="status" style="padding-bottom:32px"></p>
 </section>
 </main>
 <style>#link{position:fixed;inset:0;background:var(--bg);z-index:9;overflow:auto;padding:16px}#link .box{max-width:460px;margin:0 auto}#lqr{max-width:340px;margin:12px auto;border-radius:8px;overflow:hidden}#lvid{width:140px;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block;margin:0 auto;background:#000}</style>
-<div id="camv" hidden role="dialog" aria-modal="true" aria-label="拍照"><p><span id="cwho"></span><br><span id="cinfo" role="status"></span></p><video id="cv" playsinline muted></video><div id="cbar"><span id="cwait"></span><button id="shut" aria-label="拍一张"></button><button id="cdone"><span id="cnum">完成</span></button></div></div>
+<div id="camv" hidden role="dialog" aria-modal="true" aria-label="拍照"><p><span id="cwho"></span><br><span id="cinfo" role="status"></span></p><video id="cv" playsinline muted></video><div id="cbar"><div><button id="cnext">下一瓶</button><span id="cwait" style="display:block"></span></div><button id="shut" aria-label="拍一张"></button><button id="cdone"><span id="cnum">完成</span></button></div></div>
 <div id="link" hidden role="dialog" aria-modal="true" aria-label="上传到电脑"><div class="box"><h2>上传到电脑</h2><p id="lmsg" role="status" style="margin-top:8px"></p><div id="lqr"></div><video id="lvid" playsinline muted hidden></video><button id="lcode" hidden aria-label="文件密码，点一下复制"></button><div class="act" style="justify-content:center"><button id="lsave" class="main" hidden>保存文件</button><button id="lcam" hidden>换后置摄像头</button><button id="lfile" hidden>连不上？存成文件</button><button id="lclose">关闭</button></div></div></div>
 <script src="jsqr.js"></script><script src="qrcode.js"></script><script src="link.js"></script>
 <script type="module" src="app.js"></script>
