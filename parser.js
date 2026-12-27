@@ -216,3 +216,13 @@ export const weeklyish = i => notDaily(i);
 // 官方药名库里这个规格是什么剂型：t 片，c 胶囊，其他或不止一种返回空
 let FM = {}; export function setExtra(r) { FM = r?.f || {}; setRoutes(r?.r); }
 function formsAt(name, strength) { const n = nk(name), b = OFFI.has(n) ? n : bare(n); const v = strengthsOf(n), f = String(FM[n] ?? FM[b] ?? '').split('|'); if (!strength || !v.length) return ''; const j = v.findIndex(x => k(x) === k(strength) || mg(x) === mg(strength)); return j >= 0 && /^[tc]$/.test(f[j] || '') ? f[j] : ''; }
+
+// ---- 拍重了的药 ----
+// 同一条药的照片隔开了（中间拍过别的药，或点过“下一瓶”）：说明后来又拍到一次。返回后来那几张的编号
+export function again(i, seg = {}) { const p = [...i.photos].sort((a, b) => a - b), o = []; let cut = false; for (let n = 1; n < p.length; n++) { if (p[n] - p[n - 1] > 1 || (seg[p[n]] || '') !== (seg[p[n - 1]] || '') && seg[p[n]] && seg[p[n - 1]]) cut = true; if (cut) o.push(p[n]); } return o; }
+// 药名相同（含商品名和通用名）或只差一个字母，但有内容不同，没有自动合并的：交给人判断。返回 [前一条, 后一条, 不同的字段]
+export function suspects(items, apart = {}) {
+  const o = [], near = (a, b) => { const x = squeeze(a), y = squeeze(b); return Math.min(x.length, y.length) > 6 && lev(x, y) === 1 && !ALIKE.some(g => g.some(n => x.includes(squeeze(n))) && g.some(n => y.includes(squeeze(n)))); };
+  items.forEach((a, n) => items.slice(n + 1).forEach(b => { if (!a.name || !b.name || apart[[a.id, b.id].sort((x, y) => x - y).join('-')] || a.solo && b.solo) return; const same = sameName(a.name, b.name); if (!same && !(near(a.name, b.name) && !(a.how === 'exact' && b.how === 'exact') && eq(a.strength, b.strength))) return;
+    o.push([a, b, [...(same ? [] : ['name']), ...['strength', 'form', 'dose', 'frequency', 'route'].filter(f => a[f] && b[f] && !(a.auto?.[f] || b.auto?.[f]) && (f === 'dose' ? count(a[f]) !== count(b[f]) : k(a[f]) !== k(b[f])))]]); })); return o;
+}

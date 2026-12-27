@@ -1,4 +1,4 @@
-import { parsePhoto, addEntry, consolidate, findDrugs, strengthsOf, FIELDS, setOfficial, setExtra, oddStrength, fill, unfill, need, weeklyish } from './parser.js'; import { daily } from './dosing.js'; import { mountForm, progress, touched, carry } from './form-ui.js';
+import { parsePhoto, addEntry, consolidate, findDrugs, strengthsOf, FIELDS, setOfficial, setExtra, oddStrength, fill, unfill, need, weeklyish, again, suspects } from './parser.js'; import { daily } from './dosing.js'; import { mountForm, progress, touched, carry } from './form-ui.js';
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }; let nosave = false; const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { nosave = true; } };
 const today = () => new Date().toLocaleDateString('sv'), fresh = () => ({ items: [], n: 0, ph: 0, stat: [], fix: [], date: '', rev: 0, sentRev: 0, sent: '', how: '', info: {}, form: { s: {} } });
@@ -21,7 +21,7 @@ function sync(it) {
   tellPc(it);
 }
 // ---- 识别 ----
-const VER = '第 13 版', ENG = 10; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
+const VER = '第 14 版', ENG = 10; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
 function onmsg(m) {
   if (m.type === 'load') { eng = { s: 'load', p: Math.min(99, Math.round(m.got / m.total * 100)) }; st(`正在准备识别程序 ${eng.p}%`); work(); }
   else if (m.type === 'start') { eng = { s: 'start' }; st('正在启动识别程序…'); work(); }
@@ -31,11 +31,13 @@ function onmsg(m) {
   else if (m.type === 'done' || m.type === 'fail') {
     clearTimeout(dog); const [n, no] = split(m.id), s = sh(n).get(no), B = bt(n); busy = false; now = ''; bar(0); if (!s) return next(); s.run = false;
     if (m.type === 'done') { restarts = 0; s.lines = m.lines.map(l => l.t); const es = parsePhoto(m.lines, lib); s.rest = es.rest || []; s.many = !!es.rest; B.items.forEach(unfill); s.found = es.length; s.ok = true; es.forEach(e => { if (e.name) e.name = nice(e.name); e.of = es.length; const n0 = B.items.length, it = addEntry(B.items, e, no, () => ({ id: ++B.n }), B.segs || {}); if (B.items.length > n0) reuse(B, it, no); sync(it); }); join(n); B.stat.push({ id: no, ms: m.ms, n: es.length, turned: m.turned, w: m.width, h: m.height, lines: m.lines.length });
-      if (n === cur) $('cinfo').textContent = `第 ${no} 张：` + (es.length ? `识别到 ${es.length} 种药` + (es.some(e => e.name) ? '，' + es.filter(e => e.name).map(e => `${e.name} ${e.strength}`.trim()).join('、') : '，没读到药名，请拍有药名的一面') + (s.rest.length ? `。还有 ${s.rest.length} 行没认出，请看照片` : '') : '没有读到药品，请靠近一点、对准标签再拍'); }
+      if (n === cur) $('cinfo').textContent = `第 ${no} 张：` + (es.length ? `识别到 ${es.length} 种药` + (es.some(e => e.name) ? '，' + es.filter(e => e.name).map(e => `${e.name} ${e.strength}`.trim()).join('、') : '，没读到药名，请拍有药名的一面') + (s.rest.length ? `。还有 ${s.rest.length} 行没认出，请看照片` : '') + twice(B, no) : '没有读到药品，请靠近一点、对准标签再拍'); }
     else { s.err = m.msg; B.stat.push({ id: no, err: m.msg }); if (n === cur) $('cinfo').textContent = `第 ${no} 张没有识别成功`; }
     save(n); idb.put(m.id, s); draw(); next();
   }
 }
+// 刚拍的这张里，有没有前面拍过的药
+function twice(B, no) { const m = B.items.filter(i => i.photos.includes(no)), D = m.filter(i => again(i, B.segs).includes(no)), P = suspects(B.items, B.apart).filter(([a, b]) => m.includes(a) !== m.includes(b)); if (D.length || P.length) navigator.vibrate?.(150); return (D.length ? `。${D.map(i => i.name).join('、')} 前面拍过了，没有重复添加` : '') + (P.length ? `。${P.map(p => p[0].name).join('、')} 可能拍重了，拍完请在药单上确认` : ''); }
 // 重新识别时，同一瓶药沿用原来的编号，电脑上就会补全原来那条，而不是多出一条
 function reuse(B, it, no) { const c = (B.old || []).filter(o => o.photos.includes(no)), o = c.find(o => o.rx.some(r => it.rx.includes(r))) || (c.length === 1 ? c[0] : null); if (o) { it.uid = o.uid; it.up = o.up; B.old = B.old.filter(x => x !== o); } }
 // 同一瓶的不同侧面合成一条；电脑上多出来的那几条，下次上传时一起收掉
@@ -145,7 +147,7 @@ function warn(i) {
 }
 const head = i => { const nd = need(i), d = daily(i), sg = [i.dose, i.frequency, i.route].filter(Boolean).join('，'); return `<b>${esc(i.name || '药名未读到')} ${esc(i.strength)} <span style="font-weight:400">${esc(nice(i.form))}</span></b><span>${esc(sg) || '用法未读到'}${i.prn ? '（' + esc(i.prn) + '）' : ''}${i.note && !i.note.startsWith('标签') ? '，' + esc(i.note) : ''}</span><br>${d.value ? `<em>每日总量 ${esc(d.value)}${d.kind === 'est' ? ' 估算' : ''}</em><br>` : d.kind === 'nondaily' ? '<span class="mut">不是每天用药</span><br>' : ''}${nd.length ? `<span class="need">缺：${nd.map(f => LBL[f]).join('、')}</span><br>` : ''}<span class="mut">${esc([i.pharmacy, i.photos.length ? '照片 ' + i.photos.join('、') : '手工添加'].filter(Boolean).join('　'))}</span>${warn(i).map(x => `<span class="w">${esc(x)}</span>`).join('')}`; };
 function list() {
-  $('cnt').textContent = S.items.length ? `共 ${S.items.length} 种药` : '还没有药品'; $('tip').hidden = S.items.length > 0; const R = [...shots].filter(([, s]) => s.rest?.length); $('rest').hidden = !R.length; $('rest').textContent = R.map(([n, s]) => `第 ${n} 张药单有 ${s.rest.length} 行没认成药：${s.rest.join('；')}。如果是药，请点“手工加一条”。`).join('\n');
+  $('cnt').textContent = S.items.length ? `共 ${S.items.length} 种药` : '还没有药品'; $('tip').hidden = S.items.length > 0; dups(); const R = [...shots].filter(([, s]) => s.rest?.length); $('rest').hidden = !R.length; $('rest').textContent = R.map(([n, s]) => `第 ${n} 张药单有 ${s.rest.length} 行没认成药：${s.rest.join('；')}。如果是药，请点“手工加一条”。`).join('\n');
   $('list').innerHTML = S.items.map(i => `<div class="d" data-id="${i.id}"><button data-open="${i.id}" aria-expanded="${open === i.id}">${head(i)}</button>${open === i.id ? `<div class="f">${FIELDS.map(f => `<label class="${f === 'name' ? 'full' : ''}">${LBL[f]}${['form', 'dose', 'frequency', 'route'].includes(f) ? '（必填）' : ''}<input id="e-${i.id}-${f}" data-f="${f}" value="${esc(i[f])}" autocomplete="off"${f === 'name' ? ' autocapitalize="off" spellcheck="false"' : ''}>${['name', 'strength', 'dose', 'frequency'].includes(f) ? `<span class="sug${f === 'name' ? '' : ' row'}" data-sug="${f}"></span>` : ''}</label>`).join('')}</div><div class="act">${S.items.length > 1 ? `<select id="m-${i.id}" data-merge aria-label="合并到另一条" style="min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);max-width:100%"><option value="">和另一条合并…</option>${S.items.filter(x => x !== i).map(x => `<option value="${x.id}">${esc(x.name || '药名未读到')} ${esc(x.strength)}</option>`).join('')}</select>` : ''}${i.src.length > 1 ? '<button data-split>拆开成几条</button>' : ''}<button data-del>删除</button><button data-open="${i.id}">完成</button></div>` : ''}</div>`).join('');
 }
 const ownRow = (k, d) => `<div class="d"><b>${esc(d.name)}</b><span class="mut">${esc([...d.strengths, ...d.forms.map(nice)].join('，'))}${d.strengths.length ? '；' : ''}遇到 ${+d.count} 瓶${d.trusted ? '' : '；拼写待核对'}</span>${d.aliases.length ? `<br><span class="mut">会自动改对：${esc(d.aliases.join('，'))}</span>` : ''}</div>`;
@@ -198,9 +200,22 @@ function suggest(e) {
 }
 let sugT = 0; $('list').addEventListener('input', e => { if (e.target.dataset.f) { clearTimeout(sugT); const x = e.target; sugT = setTimeout(() => x.isConnected && suggest(x), 120); } }); $('list').addEventListener('focusin', e => { if (e.target.dataset.f) suggest(e.target); });
 $('list').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; e.preventDefault(); e.stopPropagation(); clearTimeout(sugT); const x = b.closest('label').querySelector('input'); x.value = b.dataset.v; b.parentNode.replaceChildren(); x.dispatchEvent(new Event('input', { bubbles: true })); clearTimeout(sugT); x.dispatchEvent(new Event('change', { bubbles: true })); }, true);
+// 把 i 并进 t，只留一条。空白互相补，写得不同的在卡片上说明；电脑上已有的那条下次上传时一起并掉
+function fuse(t, i) {
+  unfill(i); unfill(t); for (const g of FIELDS) { if (!t[g] && i[g]) { t[g] = i[g]; if (i.edited[g]) t.edited[g] = true; } else if (i[g] && key(t[g]) !== key(i[g]) && g !== 'phone' && g !== 'pharmacy') t.conflict[g] = i[g]; }
+  t.photos = [...new Set([...t.photos, ...i.photos])].sort((a, b) => a - b); t.rx = [...new Set([...t.rx, ...i.rx])]; t.stores = [...new Set([...t.stores, ...i.stores])]; t.src.push(...i.src); t.how ||= i.how; t.raw ||= i.raw; t.also = [...new Set([...(t.also || []), ...(i.also || []), i.uid].filter(Boolean))];
+  i.name = ''; sync(i); if (i.uid) pend[i.uid] = { uid: i.uid, drop: true }; S.items = S.items.filter(x => x !== i); fill(t); sync(t); open = open === i.id ? t.id : open; save(); draw();
+}
+// 拍重了的提示：已合并的说明一下；像同一种但内容不同的，由人点一下决定
+const FN = { name: '药名', strength: '规格', form: '剂型', dose: '用量', frequency: '频次', route: '途径' }, full1 = i => ['name', 'strength', 'form', 'dose', 'frequency', 'route'].filter(f => i[f] && !i.auto?.[f]).length + Object.keys(i.edited).length * 2;
+function dups() {
+  const D = S.items.filter(i => again(i, S.segs).length), P = suspects(S.items, S.apart), n = i => `${i.name} ${i.strength}`.trim(); $('dup').hidden = !D.length && !P.length;
+  $('dup').innerHTML = P.map(([a, b, f]) => `<div class="w"><b>可能拍重了：${esc(a.name)}</b>${[a, b].map((x, q) => `<br>${q + 1}. ${esc([n(x), x.dose, x.frequency].filter(Boolean).join('，'))}（${x.photos.length ? '照片 ' + x.photos.join('、') : '手工添加'}）`).join('')}<br>${f.length ? '不同的地方：' + f.map(x => FN[x]).join('、') : '其中一条内容不全'}<div class="act"><button data-one="${a.id}-${b.id}">是同一种，留一条</button><button data-two="${a.id}-${b.id}">是两种，都保留</button></div></div>`).join('') + (D.length ? `<p class="dupok">已自动去重，各保留一条：${D.map(i => `${esc(n(i))}（照片 ${i.photos.join('、')}）`).join('；')}</p>` : '');
+}
+$('dup').onclick = e => { const b = e.target.closest('button'); if (!b) return; const [x, y] = (b.dataset.one || b.dataset.two).split('-').map(Number), p = by(x), q = by(y); if (!p || !q) return draw(); if (b.dataset.two) { (S.apart ??= {})[[x, y].sort((m, n) => m - n).join('-')] = 1; save(); draw(); } else full1(q) > full1(p) ? fuse(q, p) : fuse(p, q); };
 $('list').addEventListener('change', e => {
   const c = e.target.closest('.d'), i = by(c.dataset.id), f = e.target.dataset.f; if (f) { if (f === 'strength') fill(i); if (['name', 'strength', 'form'].includes(f)) { sync(i); if (f === 'name' && i.raw) { S.fix = S.fix.filter(x => x[0] !== i.raw); if (i.raw !== key(i.name)) S.fix.push([i.raw, i.name]); } libs(); } save(); c.querySelector('button').innerHTML = head(i); return; }
-  if ('merge' in e.target.dataset && e.target.value) { const t = by(e.target.value); unfill(i); unfill(t); for (const g of FIELDS) { if (!t[g] && i[g]) t[g] = i[g]; else if (i[g] && key(t[g]) !== key(i[g]) && g !== 'phone' && g !== 'pharmacy') t.conflict[g] = i[g]; } t.photos = [...new Set([...t.photos, ...i.photos])]; t.rx = [...new Set([...t.rx, ...i.rx])]; t.stores = [...new Set([...t.stores, ...i.stores])]; t.src.push(...i.src); t.how ||= i.how; t.raw ||= i.raw; i.name = ''; sync(i); S.items = S.items.filter(x => x !== i); fill(t); sync(t); open = t.id; save(); draw(); }
+  if ('merge' in e.target.dataset && e.target.value) fuse(by(e.target.value), i);
 });
 $('list').onclick = e => {
   const o = e.target.closest('[data-open]'); if (o) { open = open === +o.dataset.open ? 0 : +o.dataset.open; list(); return; } const c = e.target.closest('.d'), i = c && by(c.dataset.id); if (!i) return;
@@ -235,7 +250,7 @@ $('sync').onclick = $('sync2').onclick = async () => {
 function pack() {
   const ns = picked(), parts = [], revs = {}, seen = JSON.stringify(pend);
   const man = { v: 2, rx: rx.f ? rx.v : '', seen: Object.values(pend), patients: ns.map((n, i) => { const B = bt(n), p = people[n]; revs[n] = B.rev; for (const [no, s] of sh(n)) if (s.jpg) parts.push({ name: `p${i + 1}_photo_${no}.jpg`, blob: s.blob });
-    return { id: p.id, name: p.name || '', dob: p.dob || '', date: B.date || today(), info: { ...(B.info || {}), kw: lines(B.info?.kw) }, infoWas: B.infoUp ? { ...B.infoUp, kw: lines(B.infoUp.kw) } : {}, form: B.form || {}, formWas: B.formUp || {}, items: B.items.map(i => { i.uid ||= uid(); return { uid: i.uid, ...Object.fromEntries(FIELDS.map(f => [f, i[f] || ''])), photos: i.photos, stores: i.stores, auto: Object.keys(i.auto || {}), was: i.up || {}, also: i.also || [], note: [i.note, ...Object.entries(i.conflict).filter(([f]) => !i.edited[f]).map(([f, v]) => `${LBL[f]}另一张照片是 ${v}`)].filter(Boolean).join('；') }; }) }; }) };
+    return { id: p.id, name: p.name || '', dob: p.dob || '', date: B.date || today(), info: { ...(B.info || {}), kw: lines(B.info?.kw) }, infoWas: B.infoUp ? { ...B.infoUp, kw: lines(B.infoUp.kw) } : {}, form: B.form || {}, formWas: B.formUp || {}, items: (B.items.forEach(i => i.uid ||= uid()), B.items).map(i => { return { uid: i.uid, ...Object.fromEntries(FIELDS.map(f => [f, i[f] || ''])), photos: i.photos, stores: i.stores, auto: Object.keys(i.auto || {}), apart: Object.keys(B.apart || {}).map(k => k.split('-').map(Number)).filter(p => p.includes(i.id)).map(p => B.items.find(x => x.id === p[p[0] === i.id ? 1 : 0])?.uid).filter(Boolean), was: i.up || {}, also: i.also || [], note: [i.note, ...Object.entries(i.conflict).filter(([f]) => !i.edited[f]).map(([f, v]) => `${LBL[f]}另一张照片是 ${v}`)].filter(Boolean).join('；') }; }) }; }) };
   ns.forEach(store); return { parts: [{ name: 'manifest.json', blob: new Blob([JSON.stringify(man)]) }, ...parts], revs, seen };
 }
 const sentNow = (n, rev, how) => { const B = bt(n); B.fail = ''; const t = new Date().toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); if (how === 'file') B.fileAt = t; else { B.sentRev = rev; B.how = how; B.sent = t; B.sentAt = Date.now(); B.fileAt = ''; } store(n); }, notSent = (me, why) => { for (const n in me.pack?.revs || {}) if (!me.okd?.has(n)) { bt(n).fail = why; store(n); } draw(); };
