@@ -1,11 +1,11 @@
 // 把一张照片里的文字行整理成一瓶一瓶的药。只取标签上写着的内容，读不到就留空。
 import { DRUGS, ALIKE, BRAND } from './lexicon.js';
-import { canonFreq, words, UNITS, AMT } from './dosing.js';
-const SALT = 'HCL HYDROCHLORIDE SODIUM SOD POTASSIUM POT CALCIUM TARTRATE TART SUCCINATE SUCC BESYLATE MALEATE MESYLATE FUMARATE SULFATE HYDROBROMIDE HBR ACETATE CITRATE PHOSPHATE NITRATE MONONITRATE DINITRATE ER XR XL SR DR EC LA CR CD ODT IR DS HCT MEDOXOMIL CILEXETIL BITARTRATE DIPROPIONATE PROPIONATE FUROATE'.split(' ');
-const FORMS = [['TABLET', /\b(TABLETS?|TABS?|TBL|CAPLETS?)\b/], ['CAPSULE', /\b(CAPSU?L?E?S?|CAPS?|SOFTGELS?)\b|胶囊|膠囊/], ['SOLUTION', /\b(SOLUTION|SOLN|SOL)\b/], ['SUSPENSION', /\b(SUSPENSION|SUSP)\b/], ['SYRUP', /\bSYRUP\b/], ['INHALER', /\b(INHALER|HFA|INH)\b/], ['CREAM', /\b(CREAM|CRM)\b|乳膏|药膏|藥膏/], ['OINTMENT', /\b(OINTMENT|OINT)\b|软膏|軟膏/], ['GEL', /\bGEL\b/], ['EYE DROPS', /\b(OPHTH\w*|EYE DROPS?)\b/], ['PATCH', /\b(PATCH(ES)?)\b/], ['PEN', /\b(PEN|KWIKPEN|FLEXPEN)\b/], ['VIAL', /\bVIAL\b/], ['POWDER', /\bPOWDER\b/], ['SUPPOSITORY', /\bSUPPOSITOR(Y|IES)\b/]];
+import { canonFreq, words, UNITS, AMT } from './dosing.js'; import { parseList } from './list.js'; import { formOf, routeOf, notDaily, setRoutes } from './route.js';
+export const SALT = 'HCL HYDROCHLORIDE SODIUM SOD POTASSIUM POT CALCIUM TARTRATE TART SUCCINATE SUCC BESYLATE MALEATE MESYLATE FUMARATE SULFATE HYDROBROMIDE HBR ACETATE CITRATE PHOSPHATE NITRATE MONONITRATE DINITRATE ER XR XL SR DR EC LA CR CD ODT IR DS HCT MEDOXOMIL CILEXETIL BITARTRATE DIPROPIONATE PROPIONATE FUROATE'.split(' ');
+export const FORMS = [['TABLET', /\b(TABLETS?|TABS?|TBL|CAPLETS?)\b/], ['CAPSULE', /\b(CAPSU?L?E?S?|CAPS?|SOFTGELS?)\b|胶囊|膠囊/], ['SOLUTION', /\b(SOLUTION|SOLN|SOL)\b/], ['SUSPENSION', /\b(SUSPENSION|SUSP)\b/], ['SYRUP', /\bSYRUP\b/], ['INHALER', /\b(INHALER|HFA|INH)\b/], ['CREAM', /\b(CREAM|CRM)\b|乳膏|药膏|藥膏/], ['OINTMENT', /\b(OINTMENT|OINT)\b|软膏|軟膏/], ['GEL', /\bGEL\b/], ['EYE DROPS', /\b(OPHTH\w*|EYE DROPS?)\b/], ['PATCH', /\b(PATCH(ES)?)\b/], ['PEN', /\b(PEN|KWIKPEN|FLEXPEN)\b/], ['VIAL', /\bVIAL\b/], ['POWDER', /\bPOWDER\b/], ['SUPPOSITORY', /\bSUPPOSITOR(Y|IES)\b/]];
 const SIGW = 'TAKE GIVE INHALE INJECT APPLY INSTILL USE PLACE CHEW DISSOLVE SWALLOW TABLET TABLETS TAB TABS CAPSULE CAPSULES CAP CAPS CAPLET CAPLETS SOFTGEL SOFTGELS PILL PILLS PUFF PUFFS DROP DROPS SPRAY SPRAYS UNIT UNITS ML BY MOUTH ORALLY ONCE TWICE THREE FOUR FIVE SIX TWO ONE HALF TIMES TIME DAILY DAY DAYS A EVERY EACH MORNING EVENING NIGHT NIGHTLY BEDTIME AT IN THE AND WITH WITHOUT MEALS MEAL FOOD BREAKFAST LUNCH DINNER SUPPER HOURS HOUR AS NEEDED FOR PAIN BEFORE AFTER OTHER WEEK WEEKLY MONTH QAM QPM QHS BID TID QID PRN PO QD OR TO NOON UNDER TONGUE INTO EYE EYES EAR EARS NOSTRIL NOSTRILS NOSE SKIN AFFECTED AREA AREAS UNTIL FINISHED GONE THIN LAYER TOPICALLY EXTERNALLY CREAM SUBCUTANEOUSLY EMPTY STOMACH OF WATER FULL GLASS DIRECTED FEVER COUGH ANXIETY SLEEP NAUSEA ALLERGIES ITCHING CONSTIPATION HEADACHE WHEEZING SHORTNESS BREATH CHEST LEFT RIGHT BOTH EVERYDAY'.split(' ');
 const SIGSET = new Set(SIGW);
-const lev = (a, b) => { let p = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = q; } return p[b.length]; };
+export const lev = (a, b) => { let p = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = q; } return p[b.length]; };
 // 数字里的 O/I/L 还原成 0/1
 export function fixDigits(t) {
   return t.toUpperCase().replace(/(?<![A-Z\d])[\dOILSB|]{1,5}(?= ?(MG|MCG)(?![A-Z]*[AEIOU][A-Z]*N))/g, m => /[\dO]/.test(m) ? m.replace(/O/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8') : m).replace(/(MG|MCG|ML|%)(?=(TAB|CAP|CREAM|CRM|SOL|SUSP|OINT|GEL|ER|DR|XR|SR|INH|LOTION|DROP)[A-Z]*)/g, '$1 ').replace(/([A-Z]{4})(\d+(?:\.\d+)? ?(?:MG|MCG|%))/g, '$1 $2').replace(/[，]/g, ',').replace(/[（]/g, '(').replace(/[）]/g, ')').replace(/[：]/g, ':')
@@ -59,10 +59,10 @@ export function spot(line) {
 }
 // 是不是某个药名的开头或结尾（至少 4 个字母）
 const fragOf = f => f.length >= 4 && DRUGS.some(d => { const q = squeeze(d); return q.length > f.length && (q.endsWith(f) || q.startsWith(f)); });
-const STR = /(\d[\d,]*(?:\.\d+)?(?:\s?(?:MG|MCG))?(?:\s?[-\/]\s?\d+(?:\.\d+)?)?)\s?(MG|MCG|GM?|UNITS?|IU|%|MEQ)(?![A-Z])(\s?\/\s?\d*(?:\.\d+)?\s?ML)?/;
-const VERB = /^(\W|\d\W)*(TAKE|GIVE|INHALE|INJECT|APPLY|INSTILL|USE|PLACE|CHEW|DISSOLVE|SWALLOW)\b/;
-const NOT = /\b(QTY|REFILL|EACH|CONTAINS?|WARNING|DO NOT|DATE|FILLED|DISCARD|EXP|MFR|NDC|LOT|DR|PRESCRIBER|PATIENT|DOB|STREET|AVE|COUNT|FICTIONAL|MAXIMUM|DAILY|MOUTH|ONLY|SUITE|ROAD|INC|LLC|FEDERAL LAW)\b/;
-const RX = /\bR ?X? ?(?:#|NO\.?|NUMBER|NUM|:)+ ?:? ?([A-Z]{0,5}-?\d[\d-]{3,})/;
+export const STR = /(\d[\d,]*(?:\.\d+)?(?:\s?(?:MG|MCG))?(?:\s?[-\/]\s?\d+(?:\.\d+)?)?)\s?(MG|MCG|GM?|UNITS?|IU|%|MEQ)(?![A-Z])(\s?\/\s?\d*(?:\.\d+)?\s?ML)?/;
+export const VERB = /^(\W|\d\W)*(TAKE|GIVE|INHALE|INJECT|APPLY|INSTILL|USE|PLACE|CHEW|DISSOLVE|SWALLOW)\b/;
+export const NOT = /\b(QTY|REFILL|EACH|CONTAINS?|WARNING|DO NOT|DATE|FILLED|DISCARD|EXP|MFR|NDC|LOT|DR|PRESCRIBER|PATIENT|DOB|STREET|AVE|COUNT|FICTIONAL|MAXIMUM|DAILY|MOUTH|ONLY|SUITE|ROAD|INC|LLC|FEDERAL LAW)\b/;
+export const RX = /\bR ?X? ?(?:#|NO\.?|NUMBER|NUM|:)+ ?:? ?([A-Z]{0,5}-?\d[\d-]{3,})/;
 function cluster(L) {
   if (!L.length) return []; const an = L.filter(l => l.w > l.h * 3).map(l => l.a).sort((a, b) => a - b), A = an.length ? an[an.length >> 1] : 0, c = Math.cos(A), s = Math.sin(A);
   const P = L.map(l => { const x = l.cx * c + l.cy * s, y = -l.cx * s + l.cy * c; return { t: l.t, s: l.s, x, y, x0: x - l.w / 2, x1: x + l.w / 2, y0: y - l.h / 2, y1: y + l.h / 2, h: l.h }; }), par = P.map((_, i) => i), f = i => { while (par[i] !== i) i = par[i]; return i; };
@@ -128,6 +128,7 @@ function readBottle(g, lib) {
   const z = g.length ? { x0: Math.min(...g.map(p => p.x0)), x1: Math.max(...g.map(p => p.x1)), y0: Math.min(...g.map(p => p.y0)), y1: Math.max(...g.map(p => p.y1)) } : {}; return Object.assign(o, { box: z });
 }
 export function parsePhoto(lines, lib = {}) {
+  const many = parseList(lines, lib); if (many) return many; // 一张纸上很多种药
   let G = cluster(lines), R = G.map(g => readBottle(g, lib)); const core = R.map(r => !!r.name || !!r.rx || !!r.frag), dist = (a, b) => Math.max(0, a.x0 - b.x1, b.x0 - a.x1) + Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
   // 零散的文字并入最近的一瓶；离得远又有用法的单独留一条
   let ch = false; G.forEach((g, i) => { if (core[i]) return; let b = -1; G.forEach((_, j) => { if (core[j] && (b < 0 || dist(R[i].box, R[j].box) < dist(R[i].box, R[b].box))) b = j; }); if (b < 0) return; const h = g[0].h; if (dist(R[i].box, R[b].box) < 3 * h && !(R[i].sig && R[b].sig)) { G[b] = G[b].concat(g).sort((p, q) => Math.abs(p.y - q.y) < .5 * p.h ? p.x - q.x : p.y - q.y); G[i] = null; ch = true; } });
@@ -139,15 +140,16 @@ export function parsePhoto(lines, lib = {}) {
 // ---- 多张照片合并 ----
 export const FIELDS = ['name', 'strength', 'form', 'dose', 'frequency', 'route', 'prn', 'pharmacy', 'phone'];
 const k = s => String(s || '').toUpperCase().replace(/[\s,.-]+/g, ''), eq = (a, b) => !a || !b || k(a) === k(b);
-export function canMerge(it, e) {
+export function canMerge(it, e, photo = 0) {
+  if (e.list && it.photos.includes(photo)) return false; // 清单上写了两行就是两条
   const same = f => f === 'dose' ? !it.dose || !e.dose || count(it.dose) === count(e.dose) : eq(it[f], e[f]), rx = e.rx && it.rx.includes(e.rx); if (it.solo) return false;
   if (!e.name || !it.name) return !!rx && same('strength') && same('dose') && same('frequency'); if (k(it.name) !== k(e.name)) return false;
   if (rx) return same('strength') && same('form'); return ['strength', 'form', 'dose', 'frequency'].every(same);
 }
 export function addEntry(items, e, photo, mk, seg = {}) {
-  if (!e.name && !e.rx && !e.strength && !(seg[photo] && seg[photo] !== seg[photo - 1])) { // 只看到用法：和上一张照片里那瓶完全一样，就算同一瓶（不带入任何新内容）
+  if (!e.list && !e.name && !e.rx && !e.strength && !(seg[photo] && seg[photo] !== seg[photo - 1])) { // 只看到用法：和上一张照片里那瓶完全一样，就算同一瓶（不带入任何新内容）
     const p = items.filter(i => i.photos.some(x => x === photo - 1) && k(i.dose) === k(e.dose) && k(i.frequency) === k(e.frequency)); if (p.length === 1) { p[0].photos.push(photo); p[0].same = photo; return p[0]; } }
-  let c = items.filter(i => canMerge(i, e)); const exact = c.filter(i => e.rx && i.rx.includes(e.rx) || i.strength && k(i.strength) === k(e.strength) && k(i.dose) === k(e.dose) && k(i.frequency) === k(e.frequency)); if (exact.length) c = exact.slice(0, 1);
+  let c = items.filter(i => canMerge(i, e, photo)); const exact = c.filter(i => e.rx && i.rx.includes(e.rx) || i.strength && k(i.strength) === k(e.strength) && k(i.dose) === k(e.dose) && k(i.frequency) === k(e.frequency)); if (exact.length) c = exact.slice(0, 1);
   if (c.length !== 1) { const it = { ...mk(), rx: e.rx ? [e.rx] : [], photos: [photo], src: [e], edited: {}, conflict: {}, how: e.how, raw: e.raw, note: e.note, stores: e.pharmacy ? [e.pharmacy] : [] }; for (const f of FIELDS) it[f] = e[f] || ''; items.push(it); return it; }
   const it = c[0], sameRx = e.rx && it.rx.includes(e.rx), mix = e.pharmacy && it.pharmacy && isZh(e.pharmacy) !== isZh(it.pharmacy); // 同一处方号，或一张读到中文店名、一张读到英文店名，都算同一家
   if (mix && !it.edited.pharmacy && isZh(it.pharmacy)) { it.stores = it.stores.map(s => s === it.pharmacy ? e.pharmacy : s); it.pharmacy = e.pharmacy; } if (!it.stores.length && e.pharmacy) it.stores = [e.pharmacy];
@@ -200,3 +202,17 @@ export function findDrugs(text, lib = {}, max = 20) {
   if ([...seen.values()].filter(x => x.r < 9).length < 6 && q.length > 3) { const lim = q.length > 7 ? 2 : 1, near = n => { let b = 9; for (const w of [n, ...n.split(' ').slice(1)]) for (const k of [q.length - 1, q.length, q.length + 1]) if (w.length >= q.length - 1 && w[0] === q[0]) b = Math.min(b, lev(q, w.slice(0, k))); return b; }; for (const n of new Set([...own.map(d => nk(d.name)), ...DRUGS.map(nk), ...offs])) { const o = seen.get(n); if (o && o.r < 9) continue; const d = near(n); if (d <= lim) seen.set(n, { r: 3 + d, own: !!o?.own, note: '相近的拼写' }); } }
   return [...seen].filter(([, x]) => x.r < 9).sort((a, b) => a[1].r - b[1].r || b[1].own - a[1].own || a[0].length - b[0].length || (a[0] < b[0] ? -1 : 1)).slice(0, max).map(([key, x]) => ({ key, own: !!x.own, note: x.note || '', strengths: strengthsOf(key) }));
 }
+
+// ---- 补全：剂型、途径，以及清单没写频次时的默认 QD。只补空白；合并比较前先拿掉，免得和标签写的打架 ----
+export const unfill = i => { for (const f in i.auto || {}) if (!i.edited[f]) i[f] = ''; i.auto = {}; };
+export function fill(i) {
+  unfill(i); const auto = (f, v) => { if (v && !i[f] && !i.edited[f]) { i[f] = v; i.auto[f] = true; } }, sig = (i.src || []).map(e => e.sig || '').join(' ');
+  auto('form', formOf(i, formsAt(i.name, i.strength))); if (!i.edited.dose && i.dose) i.dose = unitBy(i.dose, i.form); auto('route', routeOf({ ...i, sig }));
+  if (!i.dose && / and |, /.test(i.frequency)) i.split = true; else delete i.split;
+  if ((i.src || []).some(e => e.list && !e.unread) && !notDaily(i)) auto('frequency', 'daily'); return i;
+}
+export const need = i => ['form', 'dose', 'frequency', 'route'].filter(f => !i[f] && !(f === 'dose' && i.split)); // 必填的四项
+export const weeklyish = i => notDaily(i);
+// 官方药名库里这个规格是什么剂型：t 片，c 胶囊，其他或不止一种返回空
+let FM = {}; export function setExtra(r) { FM = r?.f || {}; setRoutes(r?.r); }
+function formsAt(name, strength) { const n = nk(name), b = OFFI.has(n) ? n : bare(n); const v = strengthsOf(n), f = String(FM[n] ?? FM[b] ?? '').split('|'); if (!strength || !v.length) return ''; const j = v.findIndex(x => k(x) === k(strength) || mg(x) === mg(strength)); return j >= 0 && /^[tc]$/.test(f[j] || '') ? f[j] : ''; }
