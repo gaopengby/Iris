@@ -1,6 +1,8 @@
-// 评估表界面：手机和电脑共用。数据：{ s: { 栏目: { st: same|wnl|set, v: {字段: 值}, note } } }。没点过的一律算“未确认”，不会自动当成正常
+// 评估表界面：手机和电脑共用。数据：{ s: { 栏目: { st: same|wnl|set, v: {字段: 值}, note } } }。没点过的默认“和上次一样”，但会标明是默认、没有问过；“每次都要问”的不设默认
 import { FORM } from './form-data.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// 序号：按询问顺序从头排到尾；生命体征排在“身体”的第一个
+export const NUM = {}; { let n = 0; for (const [g] of FORM.groups) { if (g === 'body') NUM.vital = ++n; for (const s of FORM.sections) if (s.group === g) NUM[s.id] = ++n; } }
 export const SEC = Object.fromEntries(FORM.sections.map(s => [s.id, s])), GROUPS = FORM.groups, val = (F, id) => F?.s?.[id] || { st: '', v: {}, note: '' };
 const arr = x => Array.isArray(x) ? x : x ? [x] : [], fld = (s, f) => s.fields.find(x => x.id === f), shown = (f, v) => !f.when || arr(v[f.when[0]]).includes(f.when[1]);
 // 某一栏某个选项：true 有，false 明确没有，null 不知道（没问，或沿用上次）
@@ -16,12 +18,12 @@ export function chosen(F, s, f, A) { const x = val(F, s), own = arr(x.v[f]).filt
 export function score(F, id, A) { const s = SEC[id]; if (!s.score || val(F, id).st !== 'set') return null; const f = s.fields[0], c = chosen(F, id, f.id, A), n = f.opts.reduce((t, o) => t + (c.includes(o[0]) ? o[3] : 0), 0), r = s.score.find(q => n >= q[0] && n <= q[1]); return { n, zh: r[3], en: r[2] }; }
 // 这一栏还差什么。空数组表示完成
 export function lacks(F, id, A) {
-  const s = SEC[id], x = val(F, id); if (x.st === 'same' || x.st === 'wnl') return []; if (x.st !== 'set') return ['未确认']; const L = []; let any = false;
+  const s = SEC[id], x = val(F, id); if (x.st === 'same' || x.st === 'wnl') return []; if (x.st !== 'set') return s.today ? ['还没问'] : []; const L = []; let any = false;
   for (const f of s.fields) { const y = x.v[f.id], n = f.label || s.title, c = f.type === 'multi' ? chosen(F, id, f.id, A).length || arr(y).length : 0; if (c || (typeof y === 'string' ? y.trim() : y && Object.keys(y).length)) any = true; if (f.noq || s.noq || !shown(f, x.v)) continue;
     if (f.type === 'one' && !y || f.zero && !c) L.push(f.zero ? '选项' : n); else if (f.type === 'num' && !+y) L.push(n); else if (f.type === 'grid' || f.type === 'sp') { const k = f.rows.filter(r => !(y || {})[r[0]]).length; if (k) L.push(`还有 ${k} 项`); } }
   if (!any && !(x.note || '').trim()) return ['还没选']; return L;
 }
-export function progress(F, ctx) { const A = autos(F, ctx), R = {}; for (const s of FORM.sections) { const r = R[s.group] ??= { n: 0, ok: 0, left: [] }; r.n++; if (lacks(F, s.id, A).length) r.left.push(s); else r.ok++; } return R; }
+export function progress(F, ctx) { const A = autos(F, ctx), R = {}; for (const s of FORM.sections) { const r = R[s.group] ??= { n: 0, ok: 0, asked: 0, left: [] }; r.n++; if (val(F, s.id).st) r.asked++; if (lacks(F, s.id, A).length) r.left.push(s); else r.ok++; } return R; }
 export const touched = F => Object.values(F?.s || {}).some(x => x.st || x.note);
 const oz = (f, o) => (f.opts || f.rows || f.cols).find(q => q[0] === o)?.[2] || o;
 export function brief(F, id, A = {}) { // 一句话说明这一栏的内容
@@ -32,7 +34,7 @@ export function brief(F, id, A = {}) { // 一句话说明这一栏的内容
 // 下次访视时能看到的“上次内容”：这次选“和上次一样”的，沿用更早那次的
 export function carry(last, F) { const s = { ...(last?.s || {}) }; for (const [k, x] of Object.entries(F?.s || {})) if (x.st === 'set' || x.st === 'wnl') s[k] = JSON.parse(JSON.stringify(x)); return { s }; }
 const CSS = `.fm-g{display:flex;gap:8px;overflow-x:auto;padding:12px 0 8px}.fm-g button{flex:none;font-weight:600}.fm button{min-height:44px;border:1px solid var(--line,#cfc6ba);background:var(--bg,#fff);color:var(--ink,#222);border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer}.fm button[aria-pressed=true],.fm button[aria-selected=true]{background:var(--top,#0a4f52);color:#fff;border-color:var(--top,#0a4f52)}
-.fm-s{border-top:1px solid var(--line,#ddd);padding:14px 0}.fm-s h3{font-size:18px;line-height:1.3;margin:0 0 8px;font-weight:650}.fm-r{display:flex;flex-wrap:wrap;gap:8px}.fm .fm-st button{flex:1 1 90px;padding:8px 4px;white-space:nowrap}.fm a{color:var(--act,#b85c08)}.fm-m{color:var(--mut,#666);font-size:14px;margin:8px 0 0}.fm-w{display:block;font-size:14px;color:var(--warn,#8f3205);background:var(--wbg,#fff0e6);border-radius:8px;padding:6px 10px;margin-top:8px}
+.fm-s{border-top:1px solid var(--line,#ddd);padding:14px 0}.fm-s h3{font-size:18px;line-height:1.3;margin:0 0 8px;font-weight:650}.fm-r{display:flex;flex-wrap:wrap;gap:8px}.fm .fm-st button{flex:1 1 90px;padding:8px 4px;white-space:nowrap}.fm a{color:var(--act,#b85c08)}.fm-n{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border-radius:14px;background:var(--top,#0a4f52);color:#fff;font-size:15px;margin-right:8px}.fm button.dft{background:var(--soft,#eef5f5);color:var(--ink,#222);border:2px solid var(--top,#0a4f52)}.fm-m{color:var(--mut,#666);font-size:14px;margin:8px 0 0}.fm-w{display:block;font-size:14px;color:var(--warn,#8f3205);background:var(--wbg,#fff0e6);border-radius:8px;padding:6px 10px;margin-top:8px}
 .fm-f{margin-top:12px}.fm-f>b,.fm-f label{display:block;font-size:14px;font-weight:600;color:var(--mut,#555);margin-bottom:6px}.fm input,.fm textarea{width:100%;min-height:44px;font-size:16px;font-weight:400;border:1px solid var(--line,#cfc6ba);border-radius:8px;background:var(--bg,#fff);color:var(--ink,#222);padding:8px 10px;font-family:inherit}.fm-gr{display:grid;grid-template-columns:minmax(72px,1fr) auto;gap:6px 10px;align-items:center}.fm-gr .fm-r{flex-wrap:nowrap;gap:4px}.fm-gr .fm-r button{padding:8px 9px;font-size:14px}.fm-gr input{grid-column:1/-1}.fm small{font-size:12px}.fm-sc{font-weight:650;margin-top:12px}`;
 // el 放在哪里；o: { get, set(栏目, 值), last(), ctx(), locked(), extra(组) }
 export function mountForm(el, o) {
@@ -48,15 +50,16 @@ export function mountForm(el, o) {
     return `<div class="fm-f"><label for="${id}">${esc(f.label)}</label><input id="${id}" data-s="${s.id}" data-t="${f.id}" ${f.type === 'num' ? 'inputmode="decimal"' : ''} autocomplete="off" value="${esc(y)}"></div>`;
   }
   function section(s, F, A) {
-    const x = val(F, s.id), L = o.last?.(), old = L?.s?.[s.id] ? brief(L, s.id) : '', st = s.today ? '' : `<div class="fm-r fm-st">${btn('和上次一样', { s: s.id, st: 'same' }, x.st === 'same')}${s.wnl ? btn('正常', { s: s.id, st: 'wnl' }, x.st === 'wnl') : ''}${btn('有变化', { s: s.id, st: 'set' }, x.st === 'set')}</div>`, open = s.today || x.st === 'set', miss = lacks(F, s.id, A), sc = score(F, s.id, A);
+    const x = val(F, s.id), L = o.last?.(), old = L?.s?.[s.id] ? brief(L, s.id) : '', st = s.today ? '' : `<div class="fm-r fm-st">${btn(x.st === 'same' ? '和上次一样 ✓' : '和上次一样', { s: s.id, st: 'same' }, x.st === 'same' || !x.st).replace('<button', x.st ? '<button' : '<button class="dft"')}${s.wnl ? btn('正常', { s: s.id, st: 'wnl' }, x.st === 'wnl') : ''}${btn('有变化', { s: s.id, st: 'set' }, x.st === 'set')}</div>`, open = s.today || x.st === 'set', miss = lacks(F, s.id, A), sc = score(F, s.id, A);
     const tip = [...new Set(FORM.hints.filter(h => h.b === s.id && has(F, h.a)).map(h => h.t))], ch = x.st !== 'set' && !s.today ? FORM.links.filter(l => l.b[0] === s.id && has(F, l.a) !== null && has(F, l.a)).length || Object.keys(A[s.id] || {}).length : 0;
-    return `<div class="fm-s" id="fm-s-${s.id}"><h3>${esc(s.title)}${s.today ? ' <small class="fm-m">每次都要问</small>' : ''}</h3>${st}${old && !s.today ? `<p class="fm-m">上次：${esc(old)}</p>` : ''}${open ? s.fields.map(f => field(s, f, x, A)).join('') : ''}${s.note && (open || x.st === 'wnl') ? `<div class="fm-f"><label for="fm-${s.id}-note">备注</label><input id="fm-${s.id}-note" data-s="${s.id}" data-t="_note" autocomplete="off" value="${esc(x.note)}"></div>` : ''}${sc ? `<p class="fm-sc" aria-live="polite">总分 ${sc.n}，${sc.zh}</p>` : ''}${tip.length ? `<span class="fm-w">提示：${tip.map(esc).join('；')}。</span>` : ''}${ch && x.st === 'same' && s.score ? '<span class="fm-w">别处选的内容会影响这里的评分，看是否要点“有变化”重新评。</span>' : ''}${x.st && miss.length ? `<p class="fm-m">${miss[0] === '还没选' ? '还没选内容' : '还差：' + miss.map(esc).join('、')}</p>` : ''}</div>`;
+    return `<div class="fm-s" id="fm-s-${s.id}"><h3><span class="fm-n">${NUM[s.id]}</span>${esc(s.title)}${s.today ? ' <small class="fm-m">每次都要问</small>' : ''}</h3>${st}${old && !s.today ? `<p class="fm-m">上次：${esc(old)}</p>` : ''}${open ? s.fields.map(f => field(s, f, x, A)).join('') : ''}${s.note && (open || x.st === 'wnl') ? `<div class="fm-f"><label for="fm-${s.id}-note">备注</label><input id="fm-${s.id}-note" data-s="${s.id}" data-t="_note" autocomplete="off" value="${esc(x.note)}"></div>` : ''}${sc ? `<p class="fm-sc" aria-live="polite">总分 ${sc.n}，${sc.zh}</p>` : ''}${tip.length ? `<span class="fm-w">提示：${tip.map(esc).join('；')}。</span>` : ''}${ch && (x.st === 'same' || !x.st) && s.score ? '<span class="fm-w">别处选的内容会影响这里的评分，看是否要点“有变化”重新评。</span>' : ''}${x.st && miss.length ? `<p class="fm-m">${miss[0] === '还没选' ? '还没选内容' : '还差：' + miss.map(esc).join('、')}</p>` : ''}</div>`;
   }
+  const left_ = (k, P) => P[k].left.length + (o.more?.(k) || 0);
   function draw() {
     clearTimeout(wait);
     const F = o.get(), A = autos(F, o.ctx?.()), P = progress(F, o.ctx?.()), a = document.activeElement?.id, p = document.activeElement?.selectionStart, sx = el.querySelector('.fm-g')?.scrollLeft || 0, left = P[g].left;
-    el.innerHTML = `<div class="fm-g" role="tablist">${GROUPS.map(([k, n]) => `<button type="button" role="tab" data-g="${k}" aria-selected="${k === g}">${n} ${P[k].ok === P[k].n ? '✓' : `${P[k].ok}/${P[k].n}`}</button>`).join('')}</div><p class="fm-m" role="status" style="margin:0 0 10px">${left.length ? `还没完成：${left.map(s => `<a href="#" data-j="${s.id}">${esc(s.title)}</a>`).join('、')}` : '这一组都完成了。'}</p>${o.extra?.(g) || ''}${FORM.sections.filter(s => s.group === g).map(s => section(s, F, A)).join('')}`;
-    if (o.locked?.()) el.querySelectorAll('.fm-s button,.fm-s input').forEach(b => b.disabled = true); el.querySelector('.fm-g').scrollLeft = sx; if (a?.startsWith('fm-') && el.contains(document.getElementById(a))) { const e = document.getElementById(a); e.focus({ preventScroll: true }); try { e.setSelectionRange(p, p); } catch { } }
+    el.innerHTML = `<div class="fm-g" role="tablist">${GROUPS.map(([k, n]) => `<button type="button" role="tab" data-g="${k}" aria-selected="${k === g}">${n}${left_(k, P) ? ` 剩${left_(k, P)}` : ' ✓'}</button>`).join('')}</div><p class="fm-m" role="status" style="margin:0 0 10px">${left.length ? `一定要问：${left.map(s => `<a href="#" data-j="${s.id}">${NUM[s.id]} ${esc(s.title)}</a>`).join('、')}。` : '必问的都问完了。'}其余默认“和上次一样”，问到有变化再点。</p>${o.extra?.(g) || ''}${FORM.sections.filter(s => s.group === g).map(s => section(s, F, A)).join('')}`;
+    o.after?.(el); if (o.locked?.()) el.querySelectorAll('.fm-s button,.fm-s input').forEach(b => b.disabled = true); el.querySelector('.fm-g').scrollLeft = sx; if (a?.startsWith('fm-') && el.contains(document.getElementById(a))) { const e = document.getElementById(a); e.focus({ preventScroll: true }); try { e.setSelectionRange(p, p); } catch { } }
   }
   const put = (id, f) => { const x = JSON.parse(JSON.stringify(val(o.get(), id))); f(x); if (SEC[id].today) x.st = lacks({ s: { [id]: { ...x, st: 'set' } } }, id, {})[0] === '还没选' ? '' : 'set'; o.set(id, x); };
   el.addEventListener('click', e => {
@@ -72,7 +75,7 @@ export function mountForm(el, o) {
         else { c = c.filter(q => q !== '_none' && q !== d.o); if (on) { if (isAuto) v._off = [...new Set([...arr(v._off), key])]; } else { v._off = arr(v._off).filter(q => q !== key); c.push(d.o); } if (f.only && !on) c = d.o === f.only ? [d.o] : c.filter(q => q !== f.only); } v[d.f] = c; } }); }
     else return; draw();
   });
-  el.addEventListener('input', e => { const d = e.target.dataset; if (!d.t) return; put(d.s, x => { if (d.t === '_note') x.note = e.target.value; else x.v[d.t] = e.target.value; }); }); el.addEventListener('change', e => { if (e.target.dataset.t) soon(); });
+  el.addEventListener('input', e => { const d = e.target.dataset; if (!d.t) return; put(d.s, x => { if (d.t === '_note') x.note = e.target.value; else x.v[d.t] = e.target.value; }); }); el.addEventListener('change', e => { if (e.target.dataset.t || e.target.closest('[data-redraw]')) soon(); });
   // 手指还按着、或正在打字时先不重画，免得那一下点空、输入法被打断
   for (const [n, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) el.addEventListener(n, () => { down = v; });
   function soon() { clearTimeout(wait); wait = setTimeout(() => down || el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? soon() : draw(), 250); }

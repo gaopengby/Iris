@@ -14,6 +14,7 @@
   L.feed = t => watchers.forEach(w => w.feed(t)); // 自动测试用：代替摄像头
   L.camera = async facing => { if (!navigator.mediaDevices?.getUserMedia) throw Error('这个浏览器不能使用摄像头'); try { return await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 } } }); } catch (e) { throw Error(e.name === 'NotAllowedError' ? '没有允许使用摄像头。请在浏览器的网站设置里允许，再试一次' : '摄像头打不开，可能正被别的程序使用'); } };
   const sha = async b => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', b)));
+  L.sha = async blob => sha(new Uint8Array(await blob.arrayBuffer()));
   // 每一项先发说明（名称、大小、校验值），再分块发内容；收到后核对校验值
   L.send = async (ch, name, blob, onProgress = () => {}) => { const u = new Uint8Array(await blob.arrayBuffer()); ch.send(JSON.stringify({ name, size: u.length, sha: await sha(u) })); for (let k = 0; k < u.length; k += 16384) { while (ch.bufferedAmount > 1e6) { if (ch.readyState !== 'open') throw Error('连接断开了'); await new Promise(r => setTimeout(r, 10)); } ch.send(u.slice(k, k + 16384)); onProgress(Math.min(1, (k + 16384) / u.length)); } };
   L.receive = (ch, onItem, onProgress = () => {}) => { ch.binaryType = 'arraybuffer'; let cur = null, q = Promise.resolve(); const done = f => { q = q.then(async () => { const b = new Blob(f.b); if (await sha(await b.arrayBuffer()) !== f.sha) throw Error('有内容传坏了，请重新同步'); await onItem(f.name, b); }).catch(e => onItem('error', e)); };
