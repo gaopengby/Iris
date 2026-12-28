@@ -21,7 +21,7 @@ function sync(it) {
   tellPc(it);
 }
 // ---- 识别 ----
-const VER = '第 21 版', ENG = 13; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
+const VER = '第 22 版', ENG = 14; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
 function onmsg(m) {
   if (m.type === 'load') { eng = { s: 'load', p: Math.min(99, Math.round(m.got / m.total * 100)) }; st(`正在准备识别程序 ${eng.p}%`); work(); }
   else if (m.type === 'start') { eng = { s: 'start' }; st('正在启动识别程序…'); work(); }
@@ -43,16 +43,18 @@ const banned = (B, e, no) => (B.ban || []).some(b => b.photos.includes(no) && (b
 // 重拍的照片：读到的内容归到原来那种药
 function again1(B, no) { const t = B.items.find(i => i.id === B.redo?.[no]); if (!t) return; delete B.redo[no]; const x = B.items.filter(i => i !== t && i.photos.length === 1 && i.photos[0] === no); if (x.length === 1 && (!x[0].name || !t.name || sameName(x[0].name, t.name))) fuseIn(B, t, x[0]); else if (!x.length && !t.photos.includes(no)) t.photos.push(no); }
 // 重新识别时，同一瓶药沿用原来的编号，电脑上就会补全原来那条，而不是多出一条
-function reuse(B, it, no) { const c = (B.old || []).filter(o => o.photos.includes(no)), o = c.find(o => o.rx.some(r => it.rx.includes(r))) || (c.length === 1 ? c[0] : null); if (o) { it.uid = o.uid; it.up = o.up; B.old = B.old.filter(x => x !== o); } }
+const o1list = i => i.src.some(e => e.list); function reuse(B, it, no) { const c = (B.old || []).filter(o => o.photos.includes(no)), o = c.find(o => o.rx.some(r => it.rx.includes(r))) || c.find(o => o.name && it.name && sameName(o.name, it.name)) || (c.length === 1 && !(o1list(it) && c[0].name) ? c[0] : null); if (o) { it.uid = o.uid; it.up = o.up; B.old = B.old.filter(x => x !== o); } }
 // 同一瓶的不同侧面合成一条；电脑上多出来的那几条，下次上传时一起收掉
 function join(n) {
-  const B = bt(n); B.items.forEach(unfill); for (const [a, b] of consolidate(B.items, B.segs || {})) { b.name = ''; sync(b); if (b.uid) pend[b.uid] = { uid: b.uid, drop: true }; if (open === b.id) open = a.id; sync(a); }
-  if (B.old?.length && ![...sh(n).values()].some(s => !s.ok && !s.err)) { for (const o of B.old) { const t = B.items.find(i => o.photos.some(p => i.photos.includes(p))); if (t && o.uid) { t.also = [...new Set([...(t.also || []), o.uid])]; pend[o.uid] = { uid: o.uid, drop: true }; } } B.old = []; }
+  const B = bt(n); B.items.forEach(unfill); for (const [a, b] of consolidate(B.items, B.segs || {}, B.apart || {})) { b.name = ''; sync(b); if (b.uid) pend[b.uid] = { uid: b.uid, drop: true }; if (open === b.id) open = a.id; sync(a); }
+  if (B.old?.length && ![...sh(n).values()].some(s => !s.ok && !s.err)) { for (const o of B.old) { const H = B.items.filter(i => o.photos.some(p => i.photos.includes(p))), t = H.find(i => o.name && i.name && sameName(o.name, i.name)) || (H.length === 1 && !(o1list(H[0]) && o.name) ? H[0] : null); if (!t && H.length && o.uid && o.up) (B.delMed ??= []).push({ uid: o.uid, was: o.up }); if (t && o.uid) { t.also = [...new Set([...(t.also || []), o.uid])]; pend[o.uid] = { uid: o.uid, drop: true }; } } B.old = []; }
+  // 这一组里有的照片什么都没读到：组里只有一种药时，照片也归给它
+  const G = {}; for (const p in B.segs || {}) (G[B.segs[p]] ??= []).push(+p); for (const g in G) { const M = B.items.filter(i => i.photos.some(p => G[g].includes(p))); if (M.length === 1 && !M[0].src.some(e => e.list)) for (const p of G[g]) if (sh(n).get(p)?.ok && !M[0].photos.includes(p)) { M[0].photos.push(p); M[0].photos.sort((a, b) => a - b); } }
   B.items.forEach(fill);
 }
 // 用新版识别程序把这位病人的照片重读一遍。手工改过的药保留
 function rescan(n) {
-  const B = bt(n), a = [...sh(n)].filter(([, s]) => s.blob); if (!a.length) return; const keepIt = i => Object.keys(i.edited).length || i.pin || !i.photos.length; B.old = B.items.filter(i => !keepIt(i)).map(i => ({ uid: i.uid, photos: i.photos, rx: i.rx, up: i.up })).concat(B.items.flatMap(i => (keepIt(i) ? [] : (i.also || []).map(u => ({ uid: u, photos: i.photos, rx: [] })))));
+  const B = bt(n), a = [...sh(n)].filter(([, s]) => s.blob); if (!a.length) return; const keepIt = i => Object.keys(i.edited).length || i.pin || !i.photos.length; B.old = B.items.filter(i => !keepIt(i)).map(i => ({ uid: i.uid, name: i.name, photos: i.photos, rx: i.rx, up: i.up })).concat(B.items.flatMap(i => (keepIt(i) ? [] : (i.also || []).map(u => ({ uid: u, photos: i.photos, rx: [] })))));
   for (const i of B.items) if (!keepIt(i)) { i.name = ''; const u = i.uid; sync(i); i.uid = u; } B.items = B.items.filter(keepIt); B.stat = []; for (const [no, s] of a) { s.ok = false; s.err = ''; s.tries = 0; s.lines = null; const k = n + '/' + no; if (!queue.includes(k) && now !== k) queue.push(k); idb.put(k, s); } B.eng = ENG; save(n); draw(); next();
 }
 function dead(msg) { eng = { s: 'dead', msg }; ready = false; st('识别程序没有启动'); work(); }
@@ -84,7 +86,7 @@ let redoOf = 0, askDel = 0; // 正在重拍哪一张；正在问要不要连药�
 // 空间快满时提前说
 async function room() { try { const e = await navigator.storage.estimate(); if (e.quota && (e.usage / e.quota > .85 || e.quota - e.usage < 15e7)) $('msg').textContent = '手机给这个页面的空间快用完了，请尽快上传到电脑。'; } catch { } }
 // 去掉一张照片（药品怎么处理由调用的地方决定）
-function dropPhoto(no) { const s = shots.get(no); if (!s) return; if (s.sha) (S.delPh ??= []).push(s.sha); URL.revokeObjectURL(s.url); if (s.turl) URL.revokeObjectURL(s.turl); shots.delete(no); idb.del(cur + '/' + no); const q = queue.indexOf(cur + '/' + no); if (q >= 0) queue.splice(q, 1); for (const i of S.items) i.photos = i.photos.filter(p => p !== no); if (S.mv) delete S.mv[no]; S.stat = S.stat.filter(x => x.id !== no); }
+function dropPhoto(no) { const s = shots.get(no); if (!s) return; if (s.sha) (S.delPh ??= []).push(s.sha); URL.revokeObjectURL(s.url); if (s.turl) URL.revokeObjectURL(s.turl); shots.delete(no); idb.del(cur + '/' + no); const q = queue.indexOf(cur + '/' + no); if (q >= 0) queue.splice(q, 1); for (const i of S.items) i.photos = i.photos.filter(p => p !== no); if (S.mv) delete S.mv[no]; if (S.segs) delete S.segs[no]; S.stat = S.stat.filter(x => x.id !== no); }
 // 去掉一种药。记下来，免得重新识别时又出现；电脑上的那条下次上传时一起处理
 function dropMed(i) { if (i.up) (S.delMed ??= []).push({ uid: i.uid, was: i.up }); if (i.photos.length) (S.ban ??= []).push({ name: i.name, photos: [...i.photos] }); i.name = ''; sync(i); S.items = S.items.filter(x => x !== i); if (open === i.id) open = 0; }
 // 重拍：旧照片换成新的。只来自这张、又没手工改过的药，等新照片读出来再填
@@ -93,7 +95,7 @@ function swap(old, no) {
 }
 // 改归类：这张照片其实是另一种药的
 function movePhoto(no, to) {
-  const from = S.items.filter(i => i.photos.includes(no)); let t = to === 'new' ? null : by(to); if (to === 'new') { const e = from[0]?.src.find(x => x.ph === no) || Object.fromEntries(FIELDS.map(f => [f, ''])); if (from[0]) from[0].src = from[0].src.filter(x => x !== e); t = addEntry([], { rx: '', ...e }, no, () => ({ id: ++S.n })); t.solo = true; S.items.push(t); } if (!t) return;
+  if (S.segs) delete S.segs[no]; const from = S.items.filter(i => i.photos.includes(no)); let t = to === 'new' ? null : by(to); if (to === 'new') { const e = from[0]?.src.find(x => x.ph === no) || Object.fromEntries(FIELDS.map(f => [f, ''])); if (from[0]) from[0].src = from[0].src.filter(x => x !== e); t = addEntry([], { rx: '', ...e }, no, () => ({ id: ++S.n })); t.solo = true; S.items.push(t); } if (!t) return;
   for (const f of from) if (f !== t) { f.photos = f.photos.filter(p => p !== no); if (!f.photos.length && !Object.keys(f.edited).length) fuseIn(S, t, f); } if (!t.photos.includes(no)) t.photos.push(no); t.photos.sort((a, b) => a - b); t.pin = true; for (const p of t.photos) if (S.items.filter(i => i.photos.includes(p)).length === 1) (S.mv ??= {})[p] = t.id; fill(t); sync(t); save(); draw();
 }
 function take(files) {
@@ -183,6 +185,7 @@ function warn(i) {
   const w = []; if (!i.name) w.push('没读到药名。请转到有药名的一面再拍，或点开填写。'); else if (i.how === 'fixed' && !i.edited.name) w.push(`药名按药名清单校正过，标签原文：${i.raw}`); else if (i.how === 'alias' && !i.edited.name) w.push(`标签读成“${i.raw}”，已按药库改正。`); else if (i.how === 'unsure' && !i.edited.name) w.push('药名像是读错了，也可能是容易混淆的药，没有自动改，请对照照片。'); else if (i.how === 'unknown' && !i.edited.name) w.push(rx.v ? '药库和官方药名库里都没有这个药，请看一眼拼写。' : '药库里没有这个药，请看一眼拼写。');
   const L0 = i.src.find(e => e.list); if (L0) w.push(`药单原文：${L0.line}${L0.aside ? `（旁边写着 ${L0.aside}）` : ''}`); if (i.auto?.frequency) w.push('药单没写频次，按默认 QD 填了 daily。'); else if (L0 && !i.frequency) w.push(L0.unread ? '药单上写了用法，但没认出来，请对照照片填写。' : weeklyish(i) ? '药单没写频次。这种药通常不是每天一次，没有按 QD 填，请核对。' : '药单没写频次。');
   if (i.name && oddStrength(i.name, i.strength)) w.push(`官方药名库里没有 ${i.strength} 这个规格，请对照标签。`);
+  if (i.mixed) w.push(`第 ${i.mixed.join('、')} 张是同一组拍的，但读到了不同的药，没有合并。是不是忘了按“下一瓶”？如果其实是同一瓶，请改归类。`);
   for (const f in i.conflict) if (!i.edited[f]) w.push(`${LBL[f]}在另一张照片里是“${i.conflict[f]}”。`); if (i.stores.length > 1) w.push(`两家药房都配了这种药，可能重复配药：${i.stores.join('、')}`); if (i.note?.startsWith('标签')) w.push(i.note + '。'); if (i.guess?.length) w.push(`第 ${i.guess.join('、')} 张没拍到药名，按连续拍摄和相同用法归到这一瓶。不对的话点开可以拆开。`); if (i.same && !i.guess?.includes(i.same)) w.push(`第 ${i.same} 张只看到相同的用法，按同一瓶处理。`); return w;
 }
 const head = i => { const nd = need(i), d = daily(i), sg = [i.dose, i.frequency, i.route].filter(Boolean).join('，'); return `<b>${esc(i.name || '药名未读到')} ${esc(i.strength)} <span style="font-weight:400">${esc(nice(i.form))}</span></b><span>${esc(sg) || '用法未读到'}${i.prn ? '（' + esc(i.prn) + '）' : ''}${i.note && !i.note.startsWith('标签') ? '，' + esc(i.note) : ''}</span><br>${d.value ? `<em>每日总量 ${esc(d.value)}${d.kind === 'est' ? ' 估算' : ''}</em><br>` : d.kind === 'nondaily' ? '<span class="mut">不是每天用药</span><br>' : ''}${nd.length ? `<span class="need">缺：${nd.map(f => LBL[f]).join('、')}</span><br>` : ''}<span class="mut">${esc([i.pharmacy, i.photos.length ? '照片 ' + i.photos.join('、') : '手工添加'].filter(Boolean).join('　'))}</span>${warn(i).map(x => `<span class="w">${esc(x)}</span>`).join('')}`; };
@@ -211,10 +214,10 @@ async function camOpen(from = 0) {
 }
 $('cam').onclick = async () => {
   if (!cur || !$('camv').hidden) return; $('cerr').hidden = true; $('cwho').textContent = `${people[cur]?.id || cur} ${people[cur]?.name || ''}`; $('cnum').textContent = '完成'; camSay('正在打开摄像头…');
-  try { if (!navigator.mediaDevices?.getUserMedia) throw Error('这里不能直接打开摄像头'); $('camv').hidden = false; work(); if (await camOpen()) camSay(redoOf ? `重拍第 ${redoOf} 张。拍好后自动换掉原来那张` : '让标签占满画面宽度。一张里可以有几瓶药，也可以拍药单'); }
+  try { if (!navigator.mediaDevices?.getUserMedia) throw Error('这里不能直接打开摄像头'); $('camv').hidden = false; work(); if (await camOpen()) camSay(redoOf ? `重拍第 ${redoOf} 张。拍好后自动换掉原来那张` : '让标签占满画面宽度。一瓶可以拍几张，拍完按“下一瓶”。药单直接拍'); }
   catch (e) { shut(); $('cerr').hidden = false; $('cerrt').textContent = e.name === 'NotAllowedError' ? '没有允许使用摄像头，或这里不能直接打开摄像头。' : e.name === 'NotReadableError' ? '摄像头正被别的程序占用。请关掉其他用摄像头的程序再试。' : '摄像头打不开。'; }
 };
-const nextOne = () => { if (!mine.length) return; S.segs ??= {}; if (!segId) { segId = uid().slice(0, 8); mine.forEach(p => S.segs[p] = segId); } segId = uid().slice(0, 8); mine = []; join(cur); save(); draw(); camSay('好，拍下一瓶。这一瓶的各面会合成一条'); }; $('cnext').onclick = nextOne;
+const nextOne = () => { if (!mine.length) return; S.segs ??= {}; if (!segId) { segId = uid().slice(0, 8); mine.forEach(p => S.segs[p] = segId); } segId = uid().slice(0, 8); mine = []; join(cur); save(); draw(); camSay(`好，拍第 ${new Set(Object.values(S.segs)).size + 1} 瓶。这一瓶不管拍几张，都合成一条`); }; $('cnext').onclick = nextOne;
 // 从画面取一张。4K 存不成时缩小一半再存
 async function grab() { const v = $('cv'); for (const k of [1, .5]) { const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); if (!c.width) return null; const x = c.getContext('2d'); if (!x) continue; x.drawImage(v, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)); c.width = c.height = 0; if (b) return b; } return null; }
 const live = () => cam && cam.getVideoTracks()[0]?.readyState === 'live' && $('cv').videoWidth > 0 && $('cv').readyState > 1;
@@ -222,7 +225,7 @@ const live = () => cam && cam.getVideoTracks()[0]?.readyState === 'live' && $('c
 $('shut').onclick = async () => {
   if (snapping || $('camv').hidden) return; snapping = true; const who = cur;
   try { let b = null; for (let t = 0; t < 2 && !b; t++) { if (!live()) { camSay('摄像头正在启动，好了马上拍…'); if (cam && cam.getVideoTracks()[0]?.readyState !== 'live') { if (!await camOpen(1)) return; } for (let i = 0; i < 60 && !live(); i++) { await nap(100); if ($('camv').hidden) return; } } if (live()) { $('camv').classList.add('fl'); setTimeout(() => $('camv').classList.remove('fl'), 120); b = await grab(); } if (!b && !t && !await camOpen(1)) return; }
-    if ($('camv').hidden || cur !== who) return; if (!b) throw Error(); take([b]); mine.push(S.ph); if (segId) { (S.segs ??= {})[S.ph] = segId; save(); } $('cnum').textContent = `完成（${++shotN} 张）`; camSay(`第 ${S.ph} 张拍好了`); }
+    if ($('camv').hidden || cur !== who) return; if (!b) throw Error(); take([b]); mine.push(S.ph); if (segId) { (S.segs ??= {})[S.ph] = segId; save(); } $('cnum').textContent = `完成（${++shotN} 张）`; camSay(segId ? `这一瓶拍了 ${mine.length} 张。拍完这一瓶，按“下一瓶”` : `拍好 ${mine.length} 张。换另一瓶前，按“下一瓶”`); }
   catch { if (!$('camv').hidden) camSay('这一张没有拍成，请再按一次。还不行就点“完成”，改用系统相机。'); } finally { snapping = false; }
 };
 $('cdone').onclick = () => { camEnd(); draw(); }; document.addEventListener('visibilitychange', () => { if (document.hidden && !$('camv').hidden) camEnd(); });

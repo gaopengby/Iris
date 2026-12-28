@@ -132,6 +132,11 @@ export function parsePhoto(lines, lib = {}) {
   let G = cluster(lines), R = G.map(g => readBottle(g, lib)); const core = R.map(r => !!r.name || !!r.rx || !!r.frag), dist = (a, b) => Math.max(0, a.x0 - b.x1, b.x0 - a.x1) + Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
   // 零散的文字并入最近的一瓶；离得远又有用法的单独留一条
   let ch = false; G.forEach((g, i) => { if (core[i]) return; let b = -1; G.forEach((_, j) => { if (core[j] && (b < 0 || dist(R[i].box, R[j].box) < dist(R[i].box, R[b].box))) b = j; }); if (b < 0) return; const h = g[0].h; if (dist(R[i].box, R[b].box) < 3 * h && !(R[i].sig && R[b].sig)) { G[b] = G[b].concat(g).sort((p, q) => Math.abs(p.y - q.y) < .5 * p.h ? p.x - q.x : p.y - q.y); G[i] = null; ch = true; } });
+  // 用法行距很宽，后半句（如 MOUTH ONCE DAILY）被分到下一堆：接上后读得出频次、用量又没变，才算
+  if (G.some(g => !g)) { G = G.filter(Boolean); R = G.map(g => readBottle(g, lib)); }
+  for (let i = 0; i < G.length; i++) { const r = R[i]; if (!r.sig || !r.dose || r.frequency) continue; const h = G[i][0].h, j = R.map((q, n) => [q.box.y0 - r.box.y1, n]).filter(([d, n]) => n !== i && d > -h && d < 3.5 * h && !R[n].name && !R[n].rx && !R[n].frag && !R[n].sig && Math.min(r.box.x1, R[n].box.x1) - Math.max(r.box.x0, R[n].box.x0) > h).sort((a, b) => a[0] - b[0])[0]; if (!j) continue;
+    const g = G[i].concat(G[j[1]]).sort((p, q) => Math.abs(p.y - q.y) < .5 * p.h ? p.x - q.x : p.y - q.y), n = readBottle(g, lib); if (n.frequency && n.dose === r.dose && n.name === r.name) { G[i] = g; R[i] = n; G.splice(j[1], 1); R.splice(j[1], 1); i = -1; } }
+  ch = false;
   // 只有处方号、没有药名的一堆，紧挨着只有药名的一堆 → 同一瓶上下两块
   if (ch) { G = G.filter(Boolean); R = G.map(g => readBottle(g, lib)); }
   for (let i = 0; i < R.length; i++) for (let j = 0; j < R.length; j++) if (i !== j && R[i] && R[j] && R[i].name && !R[i].rx && !R[i].sig && !R[j].name && dist(R[i].box, R[j].box) < 4 * G[i][0].h && Math.min(R[i].box.x1, R[j].box.x1) > Math.max(R[i].box.x0, R[j].box.x0)) { const a = R[i], b = R[j]; for (const k in b) if (!a[k]) a[k] = b[k]; R[j] = null; }
@@ -177,9 +182,35 @@ export function alike(a, b, seg = {}) {
   const sig = common(T(a), T(b)) >= 4 || common(E(a), E(b)) >= 10, use = a.dose && b.dose && a.frequency && b.frequency, hard = rxs || ndc || nm || fg || ss; if (!hard && !(near && (sig || use))) return 0;
   return (rxs ? 4 : 0) + (ndc ? 3 : 0) + (ss ? 3 : 0) + (nm ? 2 : 0) + (fg ? 2 : 0) + (near ? 1 : 0) + (sig ? 1 : 0) + (use ? 1 : 0) + (a.src.some(x => x.qty && b.src.some(y => y.qty === x.qty)) ? 1 : 0);
 }
+// ---- 拍照时按过“下一瓶”：同一组照片就是同一瓶，直接合成一条 ----
+// 例外只有几种：这组里有药单；手工拆开过或说过不是同一种；读到两种确实不同的药（多半是忘了按“下一瓶”）
+const sure = i => i.name && (i.edited.name || i.how === 'exact' || i.how === 'alias' || i.how === 'fixed' && i.strength), whole = i => i.name && i.strength && i.dose && i.frequency, longRx = i => i.rx.filter(x => x.length > 5);
+const nearName = (a, b) => { const x = squeeze(base(a)[0]), y = squeeze(base(b)[0]); return tailLike(x, b) || tailLike(y, a) || lev(x, y) <= Math.max(1, Math.floor(Math.min(x.length, y.length) / 3)); };
+function clash(a, b) {
+  const X = longRx(a), Y = longRx(b), rxOff = X.length && Y.length && !X.some(x => Y.some(y => part(x, y) || lev(x, y) < 3)); if (rxOff && a.photos.some(p => b.photos.includes(p))) return true; // 一张照片里有两个处方号，就是两瓶
+  if (a.name && b.name && !sameName(a.name, b.name)) return !!(sure(a) && sure(b) || whole(a) && whole(b) && !nearName(a.name, b.name));
+  return !!(rxOff && a.name && b.name && a.strength && b.strength && k(a.strength) !== k(b.strength) && mg(a.strength) !== mg(b.strength));
+}
+function groupUp(items, seg, apart, out) {
+  for (const i of items) delete i.mixed; const byG = {}; for (const p in seg) if (seg[p]) (byG[seg[p]] ??= []).push(+p);
+  for (const g in byG) {
+    const all = items.filter(i => i.photos.some(p => byG[g].includes(p))); if (all.length < 2 || all.some(i => (i.src || []).some(e => e.list))) continue; const M = all.filter(i => !i.solo); if (M.length < 2) continue;
+    let bad = false; M.forEach((a, n) => M.slice(n + 1).forEach(b => { if (apart[[a.id, b.id].sort((x, y) => x - y).join('-')] || clash(a, b)) bad = true; })); if (bad) { M.forEach(i => { i.mixed = byG[g].filter(p => M.some(x => x.photos.includes(p))); }); continue; }
+    const rank = i => (Object.keys(i.edited).length ? 100 : 0) + (i.edited.name ? 50 : 0) + (sure(i) ? 20 : i.name ? 5 : 0) + (i.up ? 10 : 0) + (i.strength ? 1 : 0), S = [...M].sort((a, b) => rank(b) - rank(a) || a.photos[0] - b.photos[0]), t = S[0], vals = {};
+    // 每一项取读到次数最多的；和药名在同一张上读到的、官方清单里有的规格优先。另外的写法留在卡片上请人看
+    for (const f of FIELDS) { const same = (x, y) => f === 'dose' ? count(x) === count(y) : f === 'strength' ? k(x) === k(y) || mg(x) === mg(y) : k(x) === k(y), L = []; const put = (v, w) => { if (!v) return; const o = L.find(z => same(z.v, v)); if (o) { o.w += w; if (/pill/.test(o.v) && !/pill/.test(v)) o.v = v; } else L.push({ v, w }); };
+      if (f === 'name' || f === 'pharmacy' || f === 'phone') continue; for (const i of S) { put(i[f], i.edited[f] ? 1000 : .5); for (const e of i.src) put(e[f], 1 + (e.name && sameName(e.name, t.name) ? .5 : 0)); } if (f === 'strength') for (const o of L) if (t.name && strengthsOf(t.name).some(x => k(x) === k(o.v) || mg(x) === mg(o.v))) o.w += 2; vals[f] = L.sort((a, b) => b.w - a.w); }
+    for (const b of S.slice(1)) {
+      if (b.name && t.name && sameName(b.name, t.name) && !t.edited.name && base(b.name)[1].length > base(t.name)[1].length) { t.name = b.name; t.how = b.how; t.raw = b.raw; } else if (b.name && !t.name) { t.name = b.name; t.how = b.how; t.raw = b.raw; } else if (b.name && !sameName(b.name, t.name) && !nearName(b.name, t.name)) t.conflict.name = b.name;
+      for (const f of ['pharmacy', 'phone']) if (!t[f] && b[f]) t[f] = b[f]; if (!t.note) t.note = b.note; for (const f in b.edited) t.edited[f] ||= b.edited[f]; t.photos = [...new Set([...t.photos, ...b.photos])].sort((x, y) => x - y); t.rx = [...new Set([...t.rx, ...b.rx])].filter((x, n, l) => !l.some(y => y !== x && y.includes(x))); t.src.push(...b.src); t.also = [...new Set([...(t.also || []), ...(b.also || []), b.uid].filter(Boolean))]; t.guess = undefined;
+      items.splice(items.indexOf(b), 1); out.push([t, b]);
+    }
+    for (const f in vals) { const [x, y] = vals[f]; if (x) t[f] = x.v; if (y && !t.edited[f]) t.conflict[f] = y.v; else delete t.conflict[f]; } t.dose = unitBy(t.dose, t.form); t.stores = t.pharmacy ? [t.pharmacy] : [];
+  }
+}
 // 反复把最像的两条合成一条；一条同时像两种互相矛盾的药时，不合并
-export function consolidate(items, seg = {}) {
-  const out = []; for (; ;) {
+export function consolidate(items, seg = {}, apart = {}) {
+  const out = []; groupUp(items, seg, apart, out); for (; ;) {
     const P = []; for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) { const s = alike(items[i], items[j], seg); if (s > 0) P.push([s, items[i], items[j]]); } P.sort((x, y) => y[0] - x[0]);
     const go = P.find(([s, a, b]) => !P.some(([t, c, d]) => { const x = a === c || a === d ? a : b === c || b === d ? b : null; if (!x || t < s - 1 || c === a && d === b) return false; const y = x === a ? b : a, z = x === c ? d : c; return z !== y && !alike(y, z, seg); })); if (!go) return out;
     let [, a, b] = go; const rank = i => (bit(i) ? -5 : 0) + (Object.keys(i.edited).length ? 100 : 0) + (i.up ? 10 : 0) + (i.name ? 1 : 0); if (rank(b) > rank(a)) [a, b] = [b, a]; const hard = a.name && b.name && sameName(a.name, b.name) || a.rx.some(x => b.rx.some(y => part(x, y)));
