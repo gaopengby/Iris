@@ -21,7 +21,7 @@ function sync(it) {
   tellPc(it);
 }
 // ---- 识别 ----
-const VER = '第 18 版', ENG = 12; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
+const VER = '第 20 版', ENG = 13; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
 function onmsg(m) {
   if (m.type === 'load') { eng = { s: 'load', p: Math.min(99, Math.round(m.got / m.total * 100)) }; st(`正在准备识别程序 ${eng.p}%`); work(); }
   else if (m.type === 'start') { eng = { s: 'start' }; st('正在启动识别程序…'); work(); }
@@ -126,17 +126,27 @@ function go(n) { cur = n; if (n) { S = bt(n); shots = sh(n); } else { S = fresh(
 const us = d => /^\d{4}-\d\d-\d\d$/.test(d || '') ? d.slice(5, 7) + '/' + d.slice(8) + '/' + d.slice(0, 4) : '';
 const upl = n => { const b = bt(n); if (uploaded(b)) return ['ok', `已上传到电脑 ${b.sent}`]; if (b.fail) return ['bad', `没有上传成功：${b.fail}`]; if (b.how === 'link') return ['todo', `${b.sent} 上传过，之后又有改动，请再上传`]; if (b.fileAt) return ['todo', `${b.fileAt} 存成了文件，还没有确认电脑收到`]; return ['todo', '还没有上传到电脑']; };
 const mark = { ok: '✓', bad: '✕', todo: '↑' }, left = n => [...sh(n).values()].filter(s => !s.ok && !s.err).length;
+// 预约：已约好、还没填的排最前，按日期时间排；填了以后显示原来的状态，上传完就离开预约区
+const dplus = (d, k) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + k); return x.toLocaleDateString('sv'); }, apOf = n => people[n]?.ap?.d ? people[n].ap : null, forAp = n => full(n) && (bt(n).date || today()) >= dplus(apOf(n).d, -3), booked = n => !!apOf(n) && !(forAp(n) && uploaded(bt(n)));
+const dayCn = d => { const t = today(), k = d === t ? '今天 ' : d === dplus(t, 1) ? '明天 ' : d === dplus(t, 2) ? '后天 ' : ''; return `${k}${d.slice(5, 7)}/${d.slice(8)} 周${'日一二三四五六'[new Date(d + 'T12:00:00').getDay()]}`; };
+const apTag = n => { const a = apOf(n); return a && booked(n) && !forAp(n) ? `<span class="ap">已约好</span>${a.g ? ' <span class="mut">日期按星期推算，请核对</span>' : ''}<br>` : ''; }, where = n => { const a = apOf(n); return a ? (a.na ? `<span class="na">新地址：${esc(a.na)}</span><br>` : a.ad ? `<span class="mut">${esc(a.ad)}</span><br>` : '') : ''; };
+function apBox() {
+  const p = people[cur] || {}, a = p.ap, x = $('apb'); x.hidden = !a && !p.nt; if (x.hidden) return; const geo = t => `<a class="bt" href="geo:0,0?q=${encodeURIComponent(t)}">导航</a>`, L = [];
+  if (a) L.push(`<b>${booked(cur) ? '已约好' : '预约'} ${esc(dayCn(a.d))} ${esc(a.t || '（没写时间）')}</b>${a.g ? ' <span class="mut">日期按星期推算，请核对</span>' : ''}`); if (a?.na) L.push(`<span class="na">新地址：${esc(a.na)}</span> ${geo(a.na)}`); if (a?.ad) L.push(`${a.na ? '<span class="mut">名单地址：' : '<span>地址：'}${esc(a.ad)}</span> ${a.na ? '' : geo(a.ad)}`);
+  if (a?.ph?.length) L.push(a.ph.map(q => `<a class="bt" href="tel:${esc(q.n.replace(/[^\d+]/g, ''))}">☎ ${esc(q.n)}</a>`).join(' ')); if (p.nt) L.push(`<span class="mut">备注：${esc(p.nt)}</span>`); x.innerHTML = L.map(t => `<div>${t}</div>`).join('');
+}
 const tagOf = n => { if (!full(n)) return people[n].wk ? '<span class="mut">本周</span>' : ''; const [k, t] = upl(n), l = left(n); return `<span class="mut">${sh(n).size} 张照片，${bt(n).items.length} 种药${infoN(n) ? `，${infoN(n)} 条关键词` : ''}${touched(bt(n).form) ? `，${formN(n) ? `评估还差 ${formN(n)} 项` : '评估已完成'}` : ''}${l ? `，${l} 张还在识别` : ''}</span><br><span class="u-${k}">${mark[k]} ${esc(t)}</span>`; };
 // 当前病人的状态，以及一排可以直接切换的病人
 function status() {
-  if (!cur) return; $('ust').innerHTML = full(cur) ? tagOf(cur) : '<span class="mut">还没有内容</span>'; $('kwn').textContent = infoN(cur) ? `${infoN(cur)} 条` : ''; $('fmn').textContent = formN(cur) ? `还差 ${formN(cur)} 项` : '已完成 ✓'; $('phn').textContent = S.items.length ? `${S.items.length} 种药` : shots.size ? `${shots.size} 张` : ''; const old = full(cur) && uploaded(S) && S.made && S.made !== today(); $('again').hidden = !old; if (old) $('againt').textContent = `上次访视（${us(S.date)}）已上传。`; const L = Object.keys(people).filter(n => full(n) || n === cur).sort();
+  if (!cur) return; apBox(); $('ust').innerHTML = full(cur) ? tagOf(cur) : '<span class="mut">还没有内容</span>'; $('kwn').textContent = infoN(cur) ? `${infoN(cur)} 条` : ''; $('fmn').textContent = formN(cur) ? `还差 ${formN(cur)} 项` : '已完成 ✓'; $('phn').textContent = S.items.length ? `${S.items.length} 种药` : shots.size ? `${shots.size} 张` : ''; const old = full(cur) && uploaded(S) && S.made && S.made !== today(); $('again').hidden = !old; if (old) $('againt').textContent = `上次访视（${us(S.date)}）已上传。`; const L = Object.keys(people).filter(n => full(n) || n === cur).sort();
   $('chips').innerHTML = L.map(n => { const k = full(n) ? upl(n)[0] : ''; return `<button data-chip="${esc(n)}" aria-pressed="${n === cur}"><b>${esc(people[n].id)}</b><span>${k ? `<i class="u-${k}">${mark[k]}</i> ${sh(n).size} 张，${bt(n).items.length} 种药` : '还没有内容'}</span></button>`; }).join('') + '<button data-chip="">全部病人<span>选择或新建</span></button>';
 }
 $('chips').onclick = e => { const b = e.target.closest('[data-chip]'); if (b && b.dataset.chip !== cur) go(b.dataset.chip); };
 function pats() {
-  const q = $('pq').value.trim(), k = nid(q), w = q.toLowerCase(), rank = n => full(n) && !uploaded(bt(n)) ? 0 : people[n].wk ? 1 : full(n) ? 2 : 3;
-  const L = Object.keys(people).filter(n => !q || (k && n.includes(k)) || (people[n].name || '').toLowerCase().includes(w)).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
-  $('plist').innerHTML = L.slice(0, 60).map(n => `<button class="pt" data-pt="${esc(n)}"><b>${esc(people[n].id)}</b> ${esc(people[n].name)} <span class="mut">${esc(us(people[n].dob))}</span><br>${tagOf(n)}</button>`).join('') + (L.length > 60 ? '<p class="mut">只显示前 60 位，请搜索。</p>' : '') || `<p class="mut" style="padding:12px 0">${q ? '没有找到这位病人，可以新建。' : '还没有病人。请新建，或先和电脑连接一次，自动取得名单。'}</p>`;
+  const q = $('pq').value.trim(), k = nid(q), w = q.toLowerCase(), t0 = today(), rank = n => booked(n) ? (apOf(n).d >= t0 ? 0 : 1) : full(n) && !uploaded(bt(n)) ? 2 : people[n].wk ? 3 : full(n) ? 4 : 5, key = n => rank(n) < 2 ? apOf(n).d + (apOf(n).k || '99:99') : '';
+  const L = Object.keys(people).filter(n => !q || (k && n.includes(k)) || (people[n].name || '').toLowerCase().includes(w)).sort((a, b) => rank(a) - rank(b) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) || (a < b ? -1 : 1));
+  let grp = null; const head = n => { const r = rank(n), g = r === 0 ? dayCn(apOf(n).d) : r === 1 ? '预约日期已过，还没有记录' : '其他病人'; if (g === grp || !L.some(booked)) return ''; grp = g; return `<h3 class="dayh">${esc(g)}</h3>`; };
+  $('plist').innerHTML = L.slice(0, 60).map(n => `${head(n)}<button class="pt" data-pt="${esc(n)}">${booked(n) ? `<span class="tm">${rank(n) === 1 ? esc(dayCn(apOf(n).d)) + ' ' : ''}${esc(apOf(n).t || '没写时间')}</span>` : ''}<b>${esc(people[n].id)}</b> ${esc(people[n].name)} <span class="mut">${esc(us(people[n].dob))}</span><br>${apTag(n)}${booked(n) ? where(n) : ''}${people[n].nt ? `<span class="mut">备注：${esc(people[n].nt)}</span><br>` : ''}${tagOf(n)}</button>`).join('') + (L.length > 60 ? '<p class="mut">只显示前 60 位，请搜索。</p>' : '') || `<p class="mut" style="padding:12px 0">${q ? '没有找到这位病人，可以新建。' : '还没有病人。请新建，或先和电脑连接一次，自动取得名单。'}</p>`;
   const c = waiting().length; $('sync').textContent = c ? `上传到电脑（${c} 位病人）` : '和电脑同步名单、药库'; $('sync2').textContent = c > 1 ? `上传到电脑（${c} 位病人一起传）` : '上传到电脑';
 }
 function newForm(show) { $('nf').hidden = !show; $('pnew').hidden = show; $('nmsg').replaceChildren(); if (show) { const q = $('pq').value.trim(); $('n-id').value = /\d/.test(q) ? q : ''; $('n-name').value = /\d/.test(q) ? '' : q; $('n-dob').value = ''; $('n-dob').max = today(); $('n-id').focus(); } }
@@ -305,7 +315,7 @@ async function push(me, ch) {
 // 电脑确认收到：记下这次传了什么，下次只比较变化
 function landed(n, K) { const B = bt(n), w = K.snap[n], m = new Map(w.items.map(([u, f, p]) => [u, [f, p]])); B.infoUp = w.info; B.formUp = w.form; B.dateUp = w.date; for (const i of B.items) if (m.has(i.uid)) { [i.up, i.upP] = m.get(i.uid); } B.delMed = (B.delMed || []).slice(w.nm); B.delPh = (B.delPh || []).slice(w.np); sentNow(n, K.revs[n], 'link'); }
 function full2(r, K) {
-  if (r.pref) { pref = { ...pref, ...r.pref }; put('iris.pref1', pref); } if (Array.isArray(r.roster)) { const o = people; people = {}; for (const p of r.roster) { const n = nid(p.id); if (n) people[n] = { id: p.id, name: p.name || o[n]?.name || '', dob: p.dob || o[n]?.dob || '', wk: !!p.wk }; } for (const n in o) if (!people[n] && (o[n].mine || full(n))) people[n] = o[n]; put('iris.pts1', people); }
+  if (r.pref) { pref = { ...pref, ...r.pref }; put('iris.pref1', pref); } if (Array.isArray(r.roster)) { const o = people; people = {}; for (const p of r.roster) { const n = nid(p.id); if (n) people[n] = { id: p.id, name: p.name || o[n]?.name || '', dob: p.dob || o[n]?.dob || '', wk: !!p.wk, ...(p.ap ? { ap: p.ap } : {}), ...(p.nt ? { nt: p.nt } : {}) }; } for (const n in o) if (!people[n] && (o[n].mine || full(n))) people[n] = o[n]; put('iris.pts1', people); }
   lib = r.lib || {}; if (r.rx?.v && r.rx.d) { rx = r.rx; setOfficial(rx.d); setExtra(rx); put('iris.rx1', rx); } const sent = JSON.parse(K.seen); for (const k in sent) if (JSON.stringify(pend[k]) === JSON.stringify(sent[k])) delete pend[k]; for (const n in people) if (bt(n).items.length) { for (const i of bt(n).items) i.lib = Object.hasOwn(lib, key(i.name)) ? key(i.name) : ''; store(n); }
   put('iris.libat', new Date().toLocaleString('zh-CN', { hour12: false })); keep(); draw();
 }

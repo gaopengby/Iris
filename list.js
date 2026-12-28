@@ -94,3 +94,37 @@ export function parseProfile(L, lib = {}) {
   if (!out.length) return null; const F = []; for (const o of out) { const i = o.rx ? F.findIndex(x => x.rx === o.rx) : -1; if (i < 0) F.push(o); else if (dayNo(o.day) > dayNo(F[i].day)) F[i] = o; } // 同一处方号配过几次，只留最近一次
   const ph = P.find(p => (!hd || p.y < hd.y) && /PHARMAC|\bCVS\b|WALGREENS|RITE ?AID|DUANE|WALMART|COSTCO/.test(p.u) && !/NAME|PHARMACY ?:|PROFILE|RECORD|HISTORY/.test(p.u)); if (ph) F.forEach(o => { o.pharmacy = ph.t.trim(); }); F.forEach(o => { delete o.day; }); F.rest = rest.slice(0, 8); return F;
 }
+
+// ---- 打印的表格：一列药名，一列用法，后面是数量、续配次数。每格可以有两三行，先认列，再认格 ----
+const CONT = /^\W*(MG|MCG|ML|GM?|UNITS?|IU|%|MEQ|ORAL|TABLETS?|TABS?|CAPSULES?|CAPS?|CAPLETS?|SOFTGELS?|EMULSION|SOLUTION|SUSPENSION|CREAM|OINTMENT|GEL|LOTION|PATCH|SPRAY|INHALER|AEROSOL|POWDER|OPHTHALMIC|TOPICAL|NASAL|OTIC|EXTERNAL|SUBCUTANEOUS|INJECT\w*|PEN|KIT|EXTENDED|DELAYED|RELEASE|DISINTEGRATING|CHEWABLE|COATED|HOUR|HR|ER|XR|DR|EC|SR|\d|\()(?![A-Z])/, CONT2 = /^\W*[\d(]/;
+const FW = ['TABLET', 'CAPSULE', 'EMULSION', 'SOLUTION', 'SUSPENSION', 'OINTMENT'], fixw = u => { const w = u.replace(/[^A-Z]/g, ''); return w.length > 3 && !/ \w/.test(u) && FW.find(f => lev(f, w) < 3) || u; }, noPar = t => t.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+const WAY = [[/\bORAL\b/, 'oral'], [/OPHTH/, 'ophthalmic'], [/\bOTIC\b/, 'otic'], [/\bNASAL\b/, 'nasal'], [/SUBCUT/, 'subcutaneous'], [/INHAL|AEROSOL/, 'inhalation'], [/TRANSDERMAL/, 'transdermal'], [/TOPICAL|EXTERNAL/, 'topical'], [/RECTAL/, 'rectal'], [/VAGINAL/, 'vaginal'], [/SUBLINGUAL/, 'sublingual']];
+const sigish = u => VERB.test(u) || /^\W*(\d|ONE|TWO|HALF)[\d\/. -]* ?(TAB|CAP|PILL|PO\b|DROP|GTT|PUFF|SPRAY|PATCH|UNIT|ML|TSP|BY MOUTH|PER MOUTH)/.test(u) || /\b(QD|BID|TID|QID|QHS|QWK|PRN|DAILY|TWICE|BEDTIME|TIMES?|EVERY)\b/.test(u);
+export function parseTable(L, lib = {}) {
+  if (L.length < 8 || STOP.test(L.map(l => l.t.toUpperCase()).join(' ')) || L.some(l => RX.test(up(l.t)))) return null;
+  // 纸有弯折时左右两边斜度不同：按每行字的斜度拉直
+  const W = L.filter(l => l.w > l.h * 4), md = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; }; if (W.length < 4) return null;
+  const xm = md(W.map(l => l.cx)), lf = W.filter(l => l.cx <= xm), rt = W.filter(l => l.cx > xm), a1 = md(lf.map(l => l.a || 0)), b1 = md(lf.map(l => l.cx)), a2 = rt.length > 2 ? md(rt.map(l => l.a || 0)) : a1, b2 = rt.length > 2 ? md(rt.map(l => l.cx)) : b1 + 1, k = b2 - b1 > 1 ? Math.max(-3e-3, Math.min(3e-3, (a2 - a1) / (b2 - b1))) : 0;
+  const flat = (x, y) => y - (a1 * (x - b1) + k * (x - b1) ** 2 / 2), A = (a1 + a2) / 2;
+  let P = L.map(l => ({ t: l.t, u: up(l.t), x0: l.cx - l.w / 2 + A * l.cy, x1: l.cx + l.w / 2 + A * l.cy, y: flat(l.cx, l.cy), h: l.h })).filter(p => !MARK.test(p.u)); const H = md(P.map(p => p.h)) || 1, near = (p, q, z) => Math.abs(p - q) < z * H;
+  const mode = a => { let b = [0, 0]; for (const v of a) { const n = a.filter(w => near(v, w, 1)); if (n.length > b[0]) b = [n.length, md(n)]; } return b; };
+  const [n1, X1] = mode(P.filter(p => STR.test(p.u) && !sigish(p.u) && p.x1 - p.x0 > 4 * H).map(p => p.x0)); if (n1 < 3) return null;
+  const [n2, X2] = mode(P.filter(p => p.x0 > X1 + 5 * H && sigish(p.u) && p.x1 - p.x0 > 2 * H).map(p => p.x0)); if (n2 < 3) return null;
+  // 药名和用法连成一块时，在两列交界处切开
+  P = P.flatMap(p => { if (!(near(p.x0, X1, 2.5) || p.x0 < X1) || p.x1 < X2 + 1.2 * H) return [p]; const at = (X2 - p.x0) / (p.x1 - p.x0) * p.t.length, sp = [...p.t.matchAll(/ /g)].map(m => m.index).sort((a, b) => Math.abs(a + .5 - at) - Math.abs(b + .5 - at))[0]; if (sp == null || Math.abs(sp + .5 - at) > 4) return [{ ...p, bad: true }]; const l = p.t.slice(0, sp), r = p.t.slice(sp + 1); return [{ ...p, t: l, u: up(l), x1: X2 - H * .4 }, { ...p, t: r, u: up(r), x0: X2 }]; });
+  const isHead = u => /^\W*(DRUG( NAME)?|MEDICATIONS?( NAME)?|NAME|SIG|DIRECTIONS?|INSTRUCTIONS?|QTY|QUANTITY|REFILLS?|DAW|REFILL DAW)\W*$/.test(u), hy = Math.max(-1e9, ...P.filter(p => isHead(p.u)).map(p => p.y)), Q = P.filter(p => p.x0 > X2 + 3 * H && p.y > hy + .5 * H && /^\d{1,4}$/.test(p.u)), xq = Math.min(1e9, ...P.filter(p => /^\W*(QTY|QUANTITY)/.test(p.u)).map(p => p.x0), ...(Q.length > 2 ? [mode(Q.map(p => p.x0))[1]] : []));
+  const S0 = P.filter(p => p.y > hy + .4 * H && p.x0 > X2 - 1.2 * H && p.x0 < xq - H && !isHead(p.u) && !/^\d+$/.test(p.u)), D0 = P.filter(p => p.y > hy + .4 * H && p.x0 < X2 - 1.2 * H && !/\b(DOS|DOB|NAME|PATIENT|CLINIC|PHARMACY|DATE|ALLERG\w*|PHONE|ADDRESS|PAGE)\b|\d+\/\d+\/\d{2,4}|:/.test(p.u)).sort((a, b) => near(a.y, b.y, .5) ? a.x0 - b.x0 : a.y - b.y);
+  // 药名一列：上一种已经写全（有规格），这一行又不是“MG Oral Tablet”之类的下半句，就是新的一种
+  const R = []; for (const p of D0) { const c = R[R.length - 1]; if (c) p.u = fixw(p.u); if (c && near(p.y, c.y1, .5)) { c.t += ' ' + p.u; c.bad ||= p.bad; continue; } if (c && p.y - c.y1 < (STR.test(noPar(c.t)) ? 2.2 : 1.55) * H && (CONT.test(p.u) || CONT2.test(p.u) || !STR.test(noPar(c.t)) || /[-\/,]$/.test(c.t))) { c.t += ' ' + p.u; c.y1 = p.y; c.bad ||= p.bad; } else R.push({ t: p.u, y0: p.y, y1: p.y, x0: p.x0, s: [], bad: p.bad }); }
+  const G = R.filter(r => STR.test(r.t) || lookup(r.t.replace(CONT, ' '), lib).how === 'exact'); if (G.length < 3) return null; const rest = R.filter(r => !G.includes(r));
+  for (const p of S0) { const d = G.map(r => [Math.max(0, r.y0 - p.y, p.y - r.y1) + Math.abs(p.y - (r.y0 + r.y1) / 2) * .01, r]).sort((a, b) => a[0] - b[0]); if (d[0][0] < 1.3 * H) d[0][1].s.push(p); }
+  if (G.filter(r => r.s.length).length < G.length * .6) return null;
+  // 一种药对上了两个数量，说明中间漏认了一种药，分不清哪句用法是谁的：用法留空，请人看照片
+  const QC = Q.filter(q => near(q.x0, xq, 4)); for (const q of QC) { const d = G.map(r => [Math.max(0, r.y0 - q.y, q.y - r.y1) + Math.abs(q.y - (r.y0 + r.y1) / 2) * .01, r]).sort((a, b) => a[0] - b[0])[0]; if (d[0] < 1.3 * H) d[1].q = (d[1].q || 0) + 1; } for (const r of G) if (r.q > 1 || r.bad) { r.line = r.s.map(p => p.u).join(' '); r.s = []; }
+  const out = G.map(r => { const raw = r.t.replace(/\s+/g, ' ').trim(), bare = noPar(raw), t = STR.test(bare) ? bare : raw, m = t.match(STR), sig = r.s.sort((a, b) => near(a.y, b.y, .5) ? a.x0 - b.x0 : a.y - b.y).map(p => p.u).join(' '), tail = t.slice(m ? m.index : 0);
+    let v = strength(tail, '').v; const two = tail.match(/^([\d.,]+) ?- ?([\d.,]+) ?(MG|MCG) ?[-\/] ?(MCG|UNITS?|IU)\b/); if (two) v = `${two[1]} ${two[3].toLowerCase()}-${two[2]} ${two[4] === 'MCG' ? 'mcg' : 'units'}`;
+    let nm = (m ? t.slice(0, m.index) : t.replace(/\b(ORAL|TABLETS?|CAPSULES?)\b.*$/, '')).replace(/[^A-Z0-9 +\/-]/g, ' ').replace(/\s+/g, ' ').trim(); const q = lookup(nm, lib), old = nm; if (q.how === 'alias' || q.how === 'fixed') nm = q.name;
+    const o = { name: nm, how: q.how, raw: old, strength: v, form: '', ...parseSig(sig), pharmacy: '', phone: '', rx: '', sig, qty: '', ndc: '', list: true, line: raw + (sig || r.line ? ' / ' + (sig || r.line) : '') }; for (const [f, re] of FORMS) if (re.test(tail)) { o.form = f; break; } o.route ||= (WAY.find(([re]) => re.test(tail)) || [])[1] || '';
+    if (!o.frequency) o.unread = true; const all = r.s; o.box = { x0: r.x0, x1: Math.max(X2, ...all.map(p => p.x1)), y0: r.y0 - H / 2, y1: r.y1 + H / 2 }; return o; }).filter(o => sq(o.name).length > 2);
+  if (out.length < 3) return null; out.rest = rest.map(r => r.t).filter(t => !/NAME|PATIENT|DOB|BIRTH|ALLERG|DATE|DOS\b|DOCTOR|PHONE|ADDRESS|PHARMACY/.test(t) && sq(t).length > 3).slice(0, 8); return out;
+}
