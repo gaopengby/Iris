@@ -60,3 +60,37 @@ export function parseList(L, lib = {}) {
   const out = good.map(e => { const o = entry(e.h, e.tail, e.line, lib); o.box = { x0: e.x0, x1: e.x1, y0: e.y - H / 2, y1: e.y + H / 2 }; const b = blocks.find(b => { const on = good.filter(f => f.y > b.y0 - .1 * H && f.y < b.y1 + .1 * H); return on.length ? e.y > b.y0 - .9 * H && e.y < b.y1 + .6 * H : e.y > b.y1 && !blocks.some(q => q !== b && q.y0 > b.y1 && q.y0 < e.y); }); if (b && !o.prn && !/as needed/.test(o.frequency) && !(o.frequency && o.frequency !== 'daily')) { o.frequency = 'as needed'; o.aside = b.t; o.unread = false; } return o; });
   out.rest = rest.filter(t => !/^\W*(MY |CURRENT |PATIENT )?(MEDS?\b|MEDIC|DRUG|PRESCRIP|RX)|NAME|PATIENT|DOB|BIRTH|STRENGTH|DIRECTION|ALLERG|DATE|DOCTOR|PHONE|ADDRESS|PHARMACY|药单|用药清单|姓名/i.test(t) && sq(t).length > 3 || isZh(t) && t.length > 5).slice(0, 8); return out;
 }
+
+// ---- 药房打印的处方记录：日期、处方号、药名、数量、医生排成几列，用法单独写在药名下面 ----
+const DAY = '\\d{0,2}\\/\\d{1,2}\\/(?:20\\d\\d|\\d\\d)', DRX = new RegExp(`(${DAY}) ?#?(\\d{5,9})[A-Z]?$`), DAY1 = new RegExp(`${DAY}$`), REF = /^\d{1,2} ?\/ ?\d{1,2}(?= |$|[A-Z])/, HEADS = [/\bR[X×] ?(#|NO|NUM)/, /DRUG|MEDICATION|DESCRIPTION/, /\bQTY|QUANTITY/, /PRESCRIBER|DOCTOR|PHYSICIAN/, /\bREF(#|ILL|S\b)/, /DATE|FILL/];
+const useful = u => { if (VERB.test(u)) return true; const g = parseSig(u); return !!(g.dose && g.frequency); }, dayNo = d => { const [m, n, y] = String(d).split('/').map(Number); return (y % 100) * 1e4 + m * 100 + n; };
+export function parseProfile(L, lib = {}) {
+  if (L.length < 4) return null; const an = L.filter(l => l.w > l.h * 5).map(l => l.a || 0).sort((a, b) => a - b), A = an.length ? an[an.length >> 1] : 0, c = Math.cos(A), s = Math.sin(A);
+  const P = L.map(l => { const x = l.cx * c + l.cy * s, y = -l.cx * s + l.cy * c; return { t: l.t, u: up(l.t), x0: x - l.w / 2, x1: x + l.w / 2, y, h: l.h }; }).filter(p => !MARK.test(p.u)).sort((a, b) => a.y - b.y), hs = P.map(p => p.h).sort((a, b) => a - b), H = hs[hs.length >> 1] || 1, near = (p, q, k = .6) => Math.abs(p.y - q.y) < k * H;
+  // 表头：同一行里至少有三个栏目名，其中有处方号和药名
+  const hd = P.find(p => { const t = P.filter(q => near(p, q)).map(q => q.u).join(' '); return HEADS[0].test(t) && HEADS[1].test(t) && HEADS.filter(r => r.test(t)).length > 2; });
+  // 每种药从“日期 + 处方号”那一行开始
+  let N = []; for (const p of P) { let m = p.u.match(DRX); if (m) N.push({ p, y: p.y, x: p.x1, day: m[1], rx: m[2] }); else if (/^#?\d{6,9}$/.test(p.u)) { const d = P.find(q => q !== p && near(p, q) && DAY1.test(q.u)); if (d) N.push({ p, d, y: p.y, x: p.x1, day: d.u.match(DAY1)[0], rx: p.u.replace('#', '') }); } }
+  const xs = N.map(n => n.x).sort((a, b) => a - b), mx = xs[xs.length >> 1]; N = N.filter(n => Math.abs(n.x - mx) < 5 * H && (!hd || n.y > hd.y)); // 最后一页可能只剩一两种药，又没有表头：同一行里还要有 30.00 这样的数量，才算处方记录，免得把药瓶当成药单
+  if (!N.length || !hd && N.length < 3 && (P.some(p => RX.test(p.u)) || !N.every(n => P.some(q => near(n, q) && /^\d{1,4}\.\d{2,3}$/.test(q.u))))) return null;
+  const sigs = new Set(P.filter(p => (!hd || p.y > hd.y + .6 * H) && !STR.test(p.u.replace(VERB, '')) && useful(p.u) || VERB.test(p.u))), strs = P.filter(p => !sigs.has(p) && STR.test(p.u) && p.y > N[0].y - .6 * H);
+  const q0 = P.filter(p => /^\d{1,4}\.\d{2,3}$/.test(p.u) && p.y > N[0].y - H).map(p => p.x0).sort((a, b) => a - b), Q = q0.length > 1 ? q0[q0.length >> 1] : 1e9, side = strs.filter(p => p.x0 < Q).length * 2 >= strs.length;
+  const isDay = p => DRX.test(p.u) || DAY1.test(p.u) || /^#?\d{5,9}[A-Z]?$/.test(p.u), body = p => !sigs.has(p) && !isDay(p) && !/^[\d\s.,\/-]+$/.test(p.u) && !(side && p.x0 > Q - H) && !/^(\d+ )?[A-Z'.-]+( [A-Z'.-]+)?, ?[A-Z'. -]+$/.test(p.u) && !/ALLERG|\bPAGE\b|TOTAL|PHARMAC|\bDOB\b|PATIENT|PRINTED|ADDRESS|PHONE/.test(p.u);
+  const out = [], rest = [], make = (n, B, last) => { // B：这种药名下的全部文字，按上下顺序
+    if (!B.length) return; const si = B.findIndex(p => sigs.has(p)), S = si < 0 ? null : B[si], y0 = n ? n.y : B[0].y, D = B.filter(p => body(p) && (S ? p.y < S.y - .4 * H : p.y < y0 + 3.6 * H)).sort((a, b) => near(a, b, .45) ? a.x0 - b.x0 : a.y - b.y), G = S ? [S] : [];
+    if (S) for (const p of B) if (p !== S && p.y > S.y - .5 * H && !isDay(p)) { const l = G[G.length - 1]; if (near(p, l, .5) && p.x0 > l.x1 - H || p.y > l.y + .5 * H && p.y - l.y < 1.9 * H && Math.abs(p.x0 - S.x0) < 3 * H && !STR.test(p.u) && !B.some(q => q !== p && near(p, q, .5)) && !/PAGE|TOTAL|PHARMAC|PRINTED/.test(p.u)) G.push(p); else if (p.y > l.y + .5 * H) break; }
+    // 下一种药的处方号没读出来时，用法后面还会有药名：另起一种
+    const end = G.length ? G[G.length - 1].y : 1e9, more = B.filter(p => p.y > end + .5 * H);
+    const raw = D.map(p => p.u.replace(REF, ' ')).join(' ').replace(/\*+/g, ' ').replace(/([A-Z]{3})(\d)/g, '$1 $2').replace(/(MG|MCG|%)(?=(TAB|CAP|SOL|CRE|OIN|GEL|FILM|SUS)[A-Z]*)/g, '$1 ').replace(/\s+/g, ' ').trim(), sig = G.map(p => p.u).join(' '), m = raw.match(STR);
+    let nm = (m ? raw.slice(0, m.index) : raw).replace(/\b(TABLETS?|TABS?|CAPSULES?|CAPS?|CAPLETS?|SOFTGELS?|SOLN?|SOLUTION|SUSP|CREAM|OINT\w*|FILM|PATCH(ES)?)\b.*$/, '').replace(/[^A-Z0-9 +\/-]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (sq(nm).length > 2 && (m || S || n)) { const g = parseSig(sig), v = strength(raw.slice(m ? m.index : 0), nm).v, k = lookup(nm, lib), short = SHORT.find(([re]) => re.test(nm)); let how = k.how; const old = nm; if (how === 'alias' || how === 'fixed') nm = k.name; else if (how !== 'exact' && short) { nm = typeof short[1] === 'string' ? short[1] : short[1](nm.match(short[0])); how = 'exact'; }
+      const o = { name: nm, how, raw: old, strength: v, form: '', ...g, pharmacy: '', phone: '', rx: n ? n.rx : '', sig, qty: '', ndc: '', list: true, line: (raw + (sig ? ' / ' + sig : '')).trim() }; for (const [f, re] of FORMS) if (re.test(raw)) { o.form = f; break; } if (!o.form && /\bFILM\b/.test(raw) && /PATCH/.test(sig)) o.form = 'PATCH';
+      const q = B.find(p => /^\d{1,4}\.\d{2,3}$/.test(p.u)); if (q) o.qty = String(parseFloat(q.u)); if (!o.frequency) o.unread = true; const all = [...D, ...G]; o.box = { x0: Math.min(...all.map(p => p.x0)), x1: Math.max(...all.map(p => p.x1)), y0: y0 - H / 2, y1: (G.length ? end : Math.max(...D.map(p => p.y))) + H / 2 }; o.day = n ? n.day : ''; out.push(o);
+    } else if (n) rest.push(`Rx ${n.rx}${sig ? ' ' + sig : ''}`);
+    if (more.some(p => body(p) && STR.test(p.u))) make(null, more, last);
+  };
+  const lo = hd ? hd.y + .6 * H : -1e9, top = P.filter(p => p.y > lo && p.y < N[0].y - .55 * H); if (hd && top.some(p => body(p) && STR.test(p.u))) make(null, top);
+  N.forEach((n, i) => make(n, P.filter(p => p.y >= n.y - .55 * H && (i + 1 === N.length || p.y < N[i + 1].y - .55 * H)), i + 1 === N.length));
+  if (!out.length) return null; const F = []; for (const o of out) { const i = o.rx ? F.findIndex(x => x.rx === o.rx) : -1; if (i < 0) F.push(o); else if (dayNo(o.day) > dayNo(F[i].day)) F[i] = o; } // 同一处方号配过几次，只留最近一次
+  const ph = P.find(p => (!hd || p.y < hd.y) && /PHARMAC|\bCVS\b|WALGREENS|RITE ?AID|DUANE|WALMART|COSTCO/.test(p.u) && !/NAME|PHARMACY ?:|PROFILE|RECORD|HISTORY/.test(p.u)); if (ph) F.forEach(o => { o.pharmacy = ph.t.trim(); }); F.forEach(o => { delete o.day; }); F.rest = rest.slice(0, 8); return F;
+}

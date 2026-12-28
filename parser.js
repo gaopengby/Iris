@@ -1,6 +1,6 @@
 // 把一张照片里的文字行整理成一瓶一瓶的药。只取标签上写着的内容，读不到就留空。
 import { DRUGS, ALIKE, BRAND } from './lexicon.js';
-import { canonFreq, words, UNITS, AMT } from './dosing.js'; import { parseList } from './list.js'; import { formOf, routeOf, notDaily, setRoutes } from './route.js';
+import { canonFreq, words, UNITS, AMT } from './dosing.js'; import { parseList, parseProfile } from './list.js'; import { formOf, routeOf, notDaily, setRoutes } from './route.js';
 export const SALT = 'HCL HYDROCHLORIDE SODIUM SOD POTASSIUM POT CALCIUM TARTRATE TART SUCCINATE SUCC BESYLATE MALEATE MESYLATE FUMARATE SULFATE HYDROBROMIDE HBR ACETATE CITRATE PHOSPHATE NITRATE MONONITRATE DINITRATE ER XR XL SR DR EC LA CR CD ODT IR DS HCT MEDOXOMIL CILEXETIL BITARTRATE DIPROPIONATE PROPIONATE FUROATE'.split(' ');
 export const FORMS = [['TABLET', /\b(TABLETS?|TABS?|TBL|CAPLETS?)\b/], ['CAPSULE', /\b(CAPSU?L?E?S?|CAPS?|SOFTGELS?)\b|胶囊|膠囊/], ['SOLUTION', /\b(SOLUTION|SOLN|SOL)\b/], ['SUSPENSION', /\b(SUSPENSION|SUSP)\b/], ['SYRUP', /\bSYRUP\b/], ['INHALER', /\b(INHALER|HFA|INH)\b/], ['CREAM', /\b(CREAM|CRM)\b|乳膏|药膏|藥膏/], ['OINTMENT', /\b(OINTMENT|OINT)\b|软膏|軟膏/], ['GEL', /\bGEL\b/], ['EYE DROPS', /\b(OPHTH\w*|EYE DROPS?)\b/], ['PATCH', /\b(PATCH(ES)?)\b/], ['PEN', /\b(PEN|KWIKPEN|FLEXPEN)\b/], ['VIAL', /\bVIAL\b/], ['POWDER', /\bPOWDER\b/], ['SUPPOSITORY', /\bSUPPOSITOR(Y|IES)\b/]];
 const SIGW = 'TAKE GIVE INHALE INJECT APPLY INSTILL USE PLACE CHEW DISSOLVE SWALLOW TABLET TABLETS TAB TABS CAPSULE CAPSULES CAP CAPS CAPLET CAPLETS SOFTGEL SOFTGELS PILL PILLS PUFF PUFFS DROP DROPS SPRAY SPRAYS UNIT UNITS ML BY MOUTH ORALLY ONCE TWICE THREE FOUR FIVE SIX TWO ONE HALF TIMES TIME DAILY DAY DAYS A EVERY EACH MORNING EVENING NIGHT NIGHTLY BEDTIME AT IN THE AND WITH WITHOUT MEALS MEAL FOOD BREAKFAST LUNCH DINNER SUPPER HOURS HOUR AS NEEDED FOR PAIN BEFORE AFTER OTHER WEEK WEEKLY MONTH QAM QPM QHS BID TID QID PRN PO QD OR TO NOON UNDER TONGUE INTO EYE EYES EAR EARS NOSTRIL NOSTRILS NOSE SKIN AFFECTED AREA AREAS UNTIL FINISHED GONE THIN LAYER TOPICALLY EXTERNALLY CREAM SUBCUTANEOUSLY EMPTY STOMACH OF WATER FULL GLASS DIRECTED FEVER COUGH ANXIETY SLEEP NAUSEA ALLERGIES ITCHING CONSTIPATION HEADACHE WHEEZING SHORTNESS BREATH CHEST LEFT RIGHT BOTH EVERYDAY'.split(' ');
@@ -78,7 +78,7 @@ function cluster(L) {
   return out.map(g => g.sort((a, b) => Math.abs(a.y - b.y) < .5 * Math.min(a.h, b.h) ? a.x - b.x : a.y - b.y));
 }
 export function parseSig(raw) {
-  const o = { dose: '', frequency: '', route: '', prn: '', note: '' }, up = unglue(raw), s = words(up.replace(/\([^)]*\)/g, ' ').replace(/\b[\d.,]+ ?(MG|MCG) TOTAL\b/g, ' ')).replace(/(\d) and (a )?(1\/2|1\/4|3\/4)/g, '$1 $3').replace(/(\d)-(1\/2|1\/4|3\/4)\b/g, '$1 $2'); if (!s) return o;
+  const o = { dose: '', frequency: '', route: '', prn: '', note: '' }, up = unglue(raw).replace(/\bTAB(?:LET)?(S?) ?(?:[\/|IL1]|OR)? ?CAP(?:SULE)?S?\b/g, 'PILL$1'), s = words(up.replace(/\([^)]*\)/g, ' ').replace(/\b[\d.,]+ ?(MG|MCG) TOTAL\b/g, ' ')).replace(/(\d) and (a )?(1\/2|1\/4|3\/4)/g, '$1 $3').replace(/(\d)-(1\/2|1\/4|3\/4)\b/g, '$1 $2'); if (!s) return o;
   o.route = /by mouth|orally|\bpo\b/.test(s) ? 'oral' : /under (the |your )?tongue|sublingual/.test(s) ? 'sublingual' : /\binhale|puff/.test(s) ? 'inhalation' : /\beyes?\b/.test(s) ? 'ophthalmic' : /\bears?\b/.test(s) ? 'otic' : /nostril|\bnose\b|nasal/.test(s) ? 'nasal' : /subcutaneous|under the skin|\bsubq\b/.test(s) ? 'subcutaneous' : /\bapply\b.*(skin|area|topical)|topically/.test(s) ? 'topical' : '';
   // 次数被瓶身挡住（“...REE TIMES A DAY”“...ICE DAILY”）时留空，绝不当成每天一次
   const s1 = s.replace(/(^|\S+ )(times? |imes |mes )?(a day|per day|daily)\b/g, (m, a, b, d) => { const w = a.trim(); if (b) return /^[\d-]+$/.test(w) ? m : a + ' '; return !w || /^[\d-]+$/.test(w) || SIGSET.has(w.toUpperCase()) && w !== 'a' ? m : a + ' '; });
@@ -128,7 +128,7 @@ function readBottle(g, lib) {
   const z = g.length ? { x0: Math.min(...g.map(p => p.x0)), x1: Math.max(...g.map(p => p.x1)), y0: Math.min(...g.map(p => p.y0)), y1: Math.max(...g.map(p => p.y1)) } : {}; return Object.assign(o, { box: z });
 }
 export function parsePhoto(lines, lib = {}) {
-  const many = parseList(lines, lib); if (many) return many; // 一张纸上很多种药
+  const many = parseProfile(lines, lib) || parseList(lines, lib); if (many) return many; // 一张纸上很多种药
   let G = cluster(lines), R = G.map(g => readBottle(g, lib)); const core = R.map(r => !!r.name || !!r.rx || !!r.frag), dist = (a, b) => Math.max(0, a.x0 - b.x1, b.x0 - a.x1) + Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
   // 零散的文字并入最近的一瓶；离得远又有用法的单独留一条
   let ch = false; G.forEach((g, i) => { if (core[i]) return; let b = -1; G.forEach((_, j) => { if (core[j] && (b < 0 || dist(R[i].box, R[j].box) < dist(R[i].box, R[b].box))) b = j; }); if (b < 0) return; const h = g[0].h; if (dist(R[i].box, R[b].box) < 3 * h && !(R[i].sig && R[b].sig)) { G[b] = G[b].concat(g).sort((p, q) => Math.abs(p.y - q.y) < .5 * p.h ? p.x - q.x : p.y - q.y); G[i] = null; ch = true; } });

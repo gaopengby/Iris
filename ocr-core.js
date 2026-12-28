@@ -91,7 +91,7 @@ export async function createOcr(ort, files, opt = {}) {
     const top = B.slice().sort((a, b) => b.w - a.w).slice(0, 4); let up = 0, dn = 0; for (const b of top) { up += (await read(im, b)).s; dn += (await read(im, flip(b))).s; }
     if (dn > up + .15 * top.length) { im = rotate(im, 180); turned += 180; B = B.map(b => ({ ...b, cx: im.width - b.cx, cy: im.height - b.cy })); }
     if (ZOOM) B = await zoomIn(im, B); onStep(.4);
-    B = B.filter(b => b.w > b.h * .6).sort((a, b) => a.cy - b.cy).slice(0, 160); const out = [];
+    B = B.filter(b => b.w > b.h * .6).sort((a, b) => a.cy - b.cy).slice(0, 420); const out = [];
     for (let i = 0; i < B.length; i++) { const r = await read(im, B[i]); if (r.t && r.s > .5) out.push({ ...B[i], ...r }); if (i % 3 === 0) onStep(.4 + .6 * i / B.length); }
     return { lines: out, turned, width: im.width, height: im.height };
   };
