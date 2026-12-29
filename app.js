@@ -21,7 +21,7 @@ function sync(it) {
   tellPc(it);
 }
 // ---- 识别 ----
-const VER = '第 26 版', ENG = 14; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
+const VER = '第 27 版', ENG = 14; let W = null, main = null, eng = { s: 'load', p: 0, msg: '' }, dog = 0, now = '', restarts = 0; const st = t => $('state').textContent = `${t}（${VER}）`, bar = p => document.querySelector('#bar i').style.width = p + '%';
 function onmsg(m) {
   if (m.type === 'load') { eng = { s: 'load', p: Math.min(99, Math.round(m.got / m.total * 100)) }; st(`正在准备识别程序 ${eng.p}%`); work(); }
   else if (m.type === 'start') { eng = { s: 'start' }; st('正在启动识别程序…'); work(); }
@@ -127,7 +127,7 @@ const full = n => bt(n).items.length > 0 || sh(n).size > 0 || hasInfo(n) || touc
 function go(n) { cur = n; if (n) { S = bt(n); shots = sh(n); } else { S = fresh(); shots = new Map(); } put('iris.cur1', n); view = open = 0; say(''); draw(); scrollTo(0, 0); }
 const us = d => /^\d{4}-\d\d-\d\d$/.test(d || '') ? d.slice(5, 7) + '/' + d.slice(8) + '/' + d.slice(0, 4) : '';
 const upl = n => { const b = bt(n); if (uploaded(b)) return ['ok', `已上传到电脑 ${b.sent}`]; if (b.fail) return ['bad', `没有上传成功：${b.fail}`]; if (b.how === 'link') return ['todo', `${b.sent} 上传过，之后又有改动，请再上传`]; if (b.fileAt) return ['todo', `${b.fileAt} 存成了文件，还没有确认电脑收到`]; return ['todo', '还没有上传到电脑']; };
-const sgT = n => { const s = bt(n).sign; return s?.at ? '已签字' : s?.got?.length ? '签字没完成' : ''; };
+const sgT = n => { const s = bt(n).sign; return s?.paper ? '有纸质签字' : s?.at ? '已签字' : s?.got?.length ? '签字没完成' : ''; };
 const mark = { ok: '✓', bad: '✕', todo: '↑' }, left = n => [...sh(n).values()].filter(s => !s.ok && !s.err).length;
 // 预约：已约好、还没填的排最前，按日期时间排；填了以后显示原来的状态，上传完就离开预约区
 const dplus = (d, k) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + k); return x.toLocaleDateString('sv'); }, apOf = n => people[n]?.ap?.d ? people[n].ap : null, forAp = n => full(n) && (bt(n).date || today()) >= dplus(apOf(n).d, -3), booked = n => !!apOf(n) && !(forAp(n) && uploaded(bt(n)));
@@ -175,7 +175,7 @@ $('vitbox').addEventListener('input', () => { if (cur) setInfo(); });
 const TABS = [['s3', 'p3'], ['s1', 'p1'], ['s2', 'p2'], ['s4', 'p4']]; for (const [a, b] of TABS) $(a).onclick = () => { for (const [x, y] of TABS) { $(x).setAttribute('aria-selected', x === a); $(y).hidden = y !== b; } put('iris.tab', a); if (b === 'p3') { FU.who = cur; FU.draw(); } if (b === 'p4') SG.draw(true); };
 // ---- 评估表 ----
 // 签字页。上次的已上传、今天再签，就是新的一次访视
-const past = () => uploaded(S) && (S.made || S.date) !== today(), SG = signUI({ box: $('p4'), lay: $('sgk'), esc, get, put, idb, today, save, cur: () => cur, S: () => S, person: () => people[cur], date: () => past() ? today() : S.date || today(), sha: b => IrisLink.sha(b), rn: () => pref.rn, redraw: () => draw(), begin: () => { if (past()) wipe(cur); gone.delete(cur); S.date ||= today(); S.made ||= today(); save(); }, out: async (blob, name) => {
+const past = () => uploaded(S) && (S.made || S.date) !== today(), SG = signUI({ box: $('p4'), lay: $('sgk'), esc, get, put, idb, today, save, cur: () => cur, S: () => S, person: () => people[cur], date: () => past() ? today() : S.date || today(), sha: b => IrisLink.sha(b), rn: () => pref.rn, redraw: () => draw(), begin: keep => { if (!keep && past()) wipe(cur); gone.delete(cur); S.date ||= today(); S.made ||= today(); save(); }, out: async (blob, name) => {
   const f = new File([blob], name, { type: 'application/pdf' }); try { if (window.top !== window) { const d = await window.claude?.use?.('downloads'); if (!d) throw Error('这里不能存文件，请用浏览器打开这个页面再试'); await d.save({ filename: name, data: blob }); } else if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } return '已保存。'; } catch (e) { if (e.name === 'AbortError' || e.code === 'declined') return '没有保存。'; throw Error('没有存成：' + (e.message || '请再试一次')); } } });
 const FU = mountForm($('p3'), { get: () => S.form ||= { s: {} }, set: (id, x) => { (S.form ||= { s: {} }).s[id] = x; S.date ||= today(); S.made ||= today(); save(); }, last: () => cur ? get('iris.last.' + cur, null) : null, ctx: () => cur ? ctxOf(cur) : {}, more: g => g === 'body' && !VIT.some(k => (S.info || {})[k]) ? 1 : 0, extra: g => g === 'body' ? `<div class="fm-s"><h3><span class="fm-n">${NUM.vital}</span>生命体征 <small class="fm-m">每次都要量</small></h3><div id="vitslot"></div></div>` : '', after: el => { const q = el.querySelector('#vitslot'); if (q) q.append(VB); } }), VB = $('vitbox');
 $('againb').onclick = () => { wipe(cur); view = open = 0; draw(); };
