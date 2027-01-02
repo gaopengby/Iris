@@ -5,7 +5,7 @@ const SGK = {}; // 每位病人的笔迹和 PDF，存在本机数据库 “病�
 const NAME = { p: '病人签名 Patient signature', pd: '病人写日期 Date (patient)', r: '护士签名 RN signature', rd: '护士写日期 Date (RN)' };
 export function signUI(c) { // c：{ box, lay, esc, get, put, idb, cur, S, person, today, begin, save, say, sha, out }
   const key = n => n + '/sg', load = async n => SGK[n] ||= { sig: {}, pdf: null, ...(await c.idb.run('readonly', o => o.get(key(n))) || {}) }, hold = n => c.idb.run('readwrite', o => o.put({ sig: SGK[n].sig, pdf: SGK[n].pdf, pv: SGK[n].pv || null }, key(n)));
-  const st = () => c.S().sign || {}, now = () => { const p = c.person() || {}, f = prefill(p, c.date(), c.rn()); return Object.assign(f, st().e || {}, { date: c.date() }); }, fields = () => st().got?.length ? st().f : now();
+  const st = () => c.S().sign || {}, now = () => { const p = c.person() || {}, f = prefill(p, c.date(), c.rn()); f.type = c.kind() === 'initial' ? 'initial' : 're'; return Object.assign(f, st().e || {}, { date: c.date() }); }, fields = () => st().got?.length ? st().f : now();
   let who = '', last = '', sure = 0, warned = 0, tmp = null; // tmp：刚选好、还没确定用的纸质签字页
   const twice = (b, t) => { if (Date.now() - sure < 6000 && b.dataset.s) { sure = 0; return true; } sure = Date.now(); const o = b.textContent; b.dataset.s = 1; b.textContent = t; setTimeout(() => { if (b.isConnected) { b.textContent = o; delete b.dataset.s; } }, 6000); return false; };
   async function draw(force) {
